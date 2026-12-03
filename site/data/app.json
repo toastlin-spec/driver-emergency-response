@@ -2,7 +2,7 @@
   "appName": "緊急應變",
   "org": "山隆通運 台中廠",
   "dataDate": "115.12.03",
-  "pinHash": "45fc76610397e083c298be68f634d3aea1183a0ccffb4f35f3ba734a499229cd",
+  "pinHash": "52b544860d2df8f1f0f522ebe15441268b0a7d3dc0bb4a822a837954ce4c2303",
   "units": [
     { "id": "oil", "name": "油運", "dispatch": { "title": "油運調度", "name": "蔡尚璁", "mobile": "0911-996368" } },
     { "id": "container", "name": "貨櫃", "dispatch": { "title": "貨櫃調度", "name": "馮令竹", "mobile": "0989-603349" } }
