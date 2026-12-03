@@ -68,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 ## 通行碼
 
-- 預設通行碼：**7319**（上線前請更換）
+- 目前的通行碼由維護人員保管，**不寫在本檔或任何程式裡**（app.json 只存雜湊值）
 - 更換：`powershell -ExecutionPolicy Bypass -File tools\set-pin.ps1 -Pin 新的數字`，再執行 `tools\build.ps1`
 - 取消：`tools\set-pin.ps1 -Off`
 - 注意：通行碼只是**防止路人誤用**，不是真正的資安保護。知道網址的人仍可能直接讀到資料檔，所以**網站上絕不放未遮蔽的個資**。網站已設定不讓搜尋引擎收錄。
