@@ -10,7 +10,7 @@
   "tanks": [
     { "plate": "HBA-3260", "fuel": "",   "serial": "10913", "liters": 32000, "issued": "115.04.02", "expires": "118.04.01", "img": "files/certs/tank-hba3260.jpg" },
     { "plate": "HBA-3276", "fuel": "",   "serial": "10917", "liters": 32000, "issued": "115.04.10", "expires": "118.04.09", "img": "files/certs/tank-hba3276.jpg" },
-    { "plate": "HBA-3286", "fuel": "汽油", "serial": "10919", "liters": 32000, "issued": "114.09.09", "expires": "115.04.06", "img": "files/certs/tank-hba3286.jpg", "note": "檔案中為舊證，待提供新證" },
+    { "plate": "HBA-3286", "fuel": "汽油", "serial": "10919", "liters": 32000, "issued": "115.04.14", "expires": "118.04.13", "img": "files/certs/tank-hba3286.jpg" },
     { "plate": "HBA-3287", "fuel": "",   "serial": "10918", "liters": 32000, "issued": "115.04.10", "expires": "118.04.09", "img": "files/certs/tank-hba3287.jpg" },
     { "plate": "18-5D",    "fuel": "柴油", "serial": "10439", "liters": 32000, "issued": "113.11.04", "expires": "116.11.03", "img": "files/certs/tank-185d.jpg" },
     { "plate": "20-5D",    "fuel": "柴油", "serial": "10441", "liters": 32000, "issued": "113.12.03", "expires": "116.12.02", "img": "files/certs/tank-205d.jpg" },
