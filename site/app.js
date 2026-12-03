@@ -5,6 +5,8 @@
   const main = $('#main');
   const V = $('#viewer');
   const D = {};                       // 載入的資料
+  let U = [];                         // 這支手機自己上傳的證件（IndexedDB）
+  const KIND = { d: '運送證', t: '桶槽證' };
   const LS = 'eapp.settings.v1';
   const S = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();
   const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { /* 私密模式 */ } };
@@ -68,6 +70,40 @@
     })));
     names.forEach((n, i) => { D[n] = got[i]; });
     D.build = await fetch('data/build.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    await reloadUploads();
+  }
+
+  // ---------- 手機本機資料庫（上傳的證件照片只存在這支手機） ----------
+  const DB = (() => {
+    let p = null;
+    const open = () => p || (p = new Promise((res, rej) => {
+      const r = indexedDB.open('eapp', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('certs', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => { p = null; rej(r.error); };
+    }));
+    const run = (mode, fn) => open().then(db => new Promise((res, rej) => {
+      const t = db.transaction('certs', mode); const req = fn(t.objectStore('certs'));
+      t.oncomplete = () => res(req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    }));
+    return { all: () => run('readonly', s => s.getAll()), put: r => run('readwrite', s => s.put(r)), del: id => run('readwrite', s => s.delete(id)) };
+  })();
+  async function reloadUploads() { try { U = (await DB.all()) || []; } catch (e) { U = []; } }
+  const urlCache = new Map();
+  function upUrl(u) {
+    const k = u.id + ':' + u.updated;
+    if (!urlCache.has(k)) urlCache.set(k, URL.createObjectURL(u.blob));
+    return urlCache.get(k);
+  }
+  const normKey = s => String(s || '').replace(/[\s\-－_]/g, '').toUpperCase();
+  // 同一人／同一車號：公司資料與手機上傳中，取有效期限最晚的一張
+  function best(kind, key, official, officialHref) {
+    let r = official ? { expires: official, href: officialHref, up: null } : null;
+    for (const u of U) {
+      if (u.kind !== kind || normKey(u.name) !== normKey(key)) continue;
+      if (!r || roc(u.expires) > roc(r.expires)) r = { expires: u.expires, href: '#/cert/u/' + u.id, up: u };
+    }
+    return r;
   }
 
   // ---------- 路由（#/區塊/項目/子頁），最多三層 ----------
@@ -92,10 +128,18 @@
     render();
     window.scrollTo(0, isBack ? (scrollMem[h] || 0) : 0);
   });
+  function parentHash(parts, q) {
+    if (parts[0] === 'cert') {
+      if (parts[1] === 'u') { const u = U.find(x => x.id === parts[2]); return '#/cert/' + (u ? u.kind : 'd'); }
+      if (parts[1] === 'add') return '#/cert/' + (q.k === 't' ? 't' : 'd');
+      if (parts[1] === 'edit') return '#/cert/u/' + parts[2];
+    }
+    return '#/' + parts.slice(0, -1).join('/');
+  }
   function goBack() {
     if (stack.length > 1) { history.back(); return; }
-    const { parts } = parseHash();
-    const target = '#/' + parts.slice(0, -1).join('/');
+    const { parts, q } = parseHash();
+    const target = parentHash(parts, q);
     if (target === (location.hash || '#/')) return;
     replacing = true; location.replace(target);
   }
@@ -112,6 +156,7 @@
     if (locked()) return show(pinView(), []);
     if (!S.unit || !S.setup) return show(settingsView(true), []);
     if (parts[0] !== 'trip') T = null;
+    if (!(parts[0] === 'cert' && (parts[1] === 'add' || parts[1] === 'edit'))) clearUP();
     let v;
     try {
       switch (parts[0] || '') {
@@ -119,7 +164,7 @@
         case 'proc': v = parts[1] ? procView(parts[1]) : procListView(); break;
         case 'sds': v = !parts[1] ? sdsListView() : parts[2] === 'pages' ? sdsPagesView(parts[1]) : sdsView(parts[1]); break;
         case 'tel': v = parts[1] ? telCatView(parts[1], q) : telView(); break;
-        case 'cert': v = certView(parts); break;
+        case 'cert': v = certView(parts, q); break;
         case 'report': v = reportView(); break;
         case 'settings': v = settingsView(false); break;
         case 'trip': v = tripView(); break;
@@ -163,17 +208,18 @@
         <span class="small muted">選車號與油品，SDS 和桶槽證會自動對應</span></span><span class="chg">設定 ›</span></a>`;
     }
     // 到期提醒
+    // 公司資料與手機上傳的證件取效期最晚的一張來判斷
     const al = [];
-    if (dr && dr.expires) {
-      const e = expiry(dr.expires);
-      if (e.cls !== 'ok') al.push({ cls: e.cls, href: `#/cert/d/${dr.id}`, text: `你的運送證${e.cls === 'bad' ? '已過期' : '即將到期'}（${dr.expires}，${e.text}）` });
-    }
-    if (tk) {
-      const e = expiry(tk.expires);
-      if (e.cls !== 'ok') al.push({ cls: e.cls, href: `#/cert/t/${encodeURIComponent(tk.plate)}`, text: `${tk.plate} 桶槽證${e.cls === 'bad' ? '已過期' : '即將到期'}（${tk.expires}）` });
-    }
-    const others = [...D.fleet.drivers.filter(d => d.id !== S.driver), ...D.fleet.tanks.filter(x => !tk || x.plate !== tk.plate)]
-      .map(x => expiry(x.expires)).filter(e => e.cls !== 'ok');
+    const warn = (b, label) => {
+      if (!b) return;
+      const e = expiry(b.expires);
+      if (e.cls !== 'ok') al.push({ cls: e.cls, href: b.href, text: `${label}${e.cls === 'bad' ? '已過期' : '即將到期'}（${b.expires}，${e.text}）` });
+    };
+    if (dr) warn(best('d', dr.name, dr.expires, `#/cert/d/${dr.id}`), '你的運送證');
+    if (tk) warn(best('t', tk.plate, tk.expires, `#/cert/t/${encodeURIComponent(tk.plate)}`), `${tk.plate} 桶槽證`);
+    const others = [...D.fleet.drivers.filter(d => !dr || d.id !== dr.id).map(d => best('d', d.name, d.expires)),
+      ...D.fleet.tanks.filter(x => !tk || x.plate !== tk.plate).map(t => best('t', t.plate, t.expires))]
+      .map(b => expiry(b.expires)).filter(e => e.cls !== 'ok');
     if (others.length) al.push({ cls: others.some(e => e.cls === 'bad') ? 'bad' : 'warn', href: '#/cert', text: `車隊另有 ${others.length} 張證件過期或即將到期` });
     h += al.map(a => `<a class="alert ${a.cls}" href="${a.href}"><span class="i">${a.cls === 'bad' ? '⛔' : '⚠️'}</span><span>${esc(a.text)}</span></a>`).join('');
 
@@ -343,18 +389,32 @@
   }
 
   // ================= 證件 =================
-  function certView(parts) {
-    const kind = parts[1] === 't' ? 't' : 'd';
+  function certView(parts, q) {
+    if (parts[1] === 'add' || parts[1] === 'edit') return certEditView(parts, q);
+    const up = parts[1] === 'u' ? U.find(x => x.id === parts[2]) : null;
+    const kind = up ? up.kind : parts[1] === 't' ? 't' : 'd';
     const dr = driver(), tk = tank();
-    let h = `<div class="tabs"><a href="#/cert/d" data-replace class="${kind === 'd' ? 'on' : ''}">運送證（${D.fleet.drivers.length}）</a>
-      <a href="#/cert/t" data-replace class="${kind === 't' ? 'on' : ''}">桶槽證（${D.fleet.tanks.length}）</a></div>`;
+    const cnt = k => (k === 'd' ? D.fleet.drivers.length : D.fleet.tanks.length) + U.filter(u => u.kind === k).length;
+    let h = `<div class="tabs"><a href="#/cert/d" data-replace class="${kind === 'd' ? 'on' : ''}">運送證（${cnt('d')}）</a>
+      <a href="#/cert/t" data-replace class="${kind === 't' ? 'on' : ''}">桶槽證（${cnt('t')}）</a></div>`;
+    h += `<a class="btn ghost" style="margin-bottom:12px" href="#/cert/add?k=${kind}">📷 上傳${KIND[kind]}照片</a>`;
+    const mineUp = U.filter(u => u.kind === kind).sort((a, b) => roc(a.expires) - roc(b.expires));
+    if (mineUp.length) {
+      h += `<h2>我上傳的（只存在這支手機）</h2><div class="list">${mineUp.map(u => {
+        const e = expiry(u.expires);
+        return `<a class="row" href="#/cert/u/${esc(u.id)}"><img class="thumb" src="${upUrl(u)}" alt="">
+          <span class="tx"><b>${esc(u.name)}</b><small>有效至 ${esc(u.expires)}${u.note ? '・' + esc(u.note) : ''}</small></span>
+          <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
+      }).join('')}</div><h2>公司提供</h2>`;
+    }
+    const newer = (k, key, exp) => { const b = best(k, key, exp); return b && b.up ? `<br>📱 手機上有較新的證件（至 ${esc(b.expires)}）` : ''; };
     const by = (mine) => (a, b) => (mine(b) - mine(a)) || (roc(a.expires) - roc(b.expires));
     if (kind === 'd') {
       const list = [...D.fleet.drivers].sort(by(x => dr && x.id === dr.id));
       h += `<div class="list">${list.map(x => {
         const e = expiry(x.expires);
         return `<a class="row" href="#/cert/d/${x.id}"><img class="thumb" src="${esc(x.img)}" alt="" loading="lazy">
-          <span class="tx"><b>${esc(x.name)}${dr && x.id === dr.id ? '<span class="mine">我</span>' : ''}</b><small>${esc(x.type)}・有效至 ${esc(x.expires)}</small></span>
+          <span class="tx"><b>${esc(x.name)}${dr && x.id === dr.id ? '<span class="mine">我</span>' : ''}</b><small>${esc(x.type)}・有效至 ${esc(x.expires)}${newer('d', x.name, x.expires)}</small></span>
           <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
       }).join('')}</div><p class="src">危險物品運送人員訓練證明書；身分證（駕照號碼）、出生日期、住址已遮蔽</p>`;
     } else {
@@ -362,17 +422,19 @@
       h += `<div class="list">${list.map(x => {
         const e = expiry(x.expires);
         return `<a class="row" href="#/cert/t/${encodeURIComponent(x.plate)}"><img class="thumb" src="${esc(x.img)}" alt="" loading="lazy">
-          <span class="tx"><b>${esc(x.plate)}${tk && x.plate === tk.plate ? '<span class="mine">今日</span>' : ''}</b><small>${x.fuel ? esc(x.fuel) + '・' : ''}序號 ${esc(x.serial)}・至 ${esc(x.expires)}</small></span>
+          <span class="tx"><b>${esc(x.plate)}${tk && x.plate === tk.plate ? '<span class="mine">今日</span>' : ''}</b><small>${x.fuel ? esc(x.fuel) + '・' : ''}序號 ${esc(x.serial)}・至 ${esc(x.expires)}${newer('t', x.plate, x.expires)}</small></span>
           <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
       }).join('')}</div><p class="src">罐槽體合格證明；點選可全螢幕出示</p>`;
     }
     h += `<p class="src">證件資料更新 ${esc(D.fleet.updated)}</p>`;
     const v = { title: '證件', html: h };
-    if (parts[2]) v.after = () => openViewer(kind, parts[2]);
+    if (up) v.after = () => openViewer('u', up.id);
+    else if (parts[2] && parts[1] !== 'u') v.after = () => openViewer(kind, parts[2]);
     return v;
   }
   let wake = null;
   function openViewer(kind, id) {
+    if (kind === 'u') return openUpViewer(id);
     const x = kind === 'd' ? D.fleet.drivers.find(d => d.id === id) : D.fleet.tanks.find(t => t.plate === id);
     if (!x) return;
     const e = expiry(x.expires);
@@ -380,8 +442,21 @@
     const info = kind === 'd'
       ? `危險物品運送人員訓練證明書<br>${esc(x.type)}・有效日期 <b>${esc(x.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>`
       : `罐槽體合格證明・序號 ${esc(x.serial)}・${Number(x.liters).toLocaleString()} 公升<br>有效期限 <b>${esc(x.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>${x.note ? `<br><small>${esc(x.note)}</small>` : ''}`;
+    showViewer(name, x.img, info);
+  }
+  function openUpViewer(id) {
+    const u = U.find(x => x.id === id);
+    if (!u) return;
+    const e = expiry(u.expires);
+    const info = `${KIND[u.kind]}（這支手機上傳）・有效期限 <b>${esc(u.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>
+      ${u.note ? `<br><small>${esc(u.note)}</small>` : ''}
+      <div class="vacts"><button data-act="uedit" data-id="${esc(u.id)}">✎ 修改</button><button data-act="ushare" data-id="${esc(u.id)}">📤 傳給管理員</button><button data-act="udel" data-id="${esc(u.id)}">🗑 刪除</button></div>
+      <div class="small" id="vmsg"></div>`;
+    showViewer(u.name, upUrl(u), info);
+  }
+  function showViewer(name, img, info) {
     V.innerHTML = `<div class="vtop"><b>${esc(name)}</b><button data-act="rot">↻ 旋轉</button><button data-act="vclose">✕ 關閉</button></div>
-      <div class="vimg"><img src="${esc(x.img)}" alt="${esc(name)} 證件"></div><div class="vinfo">${info}</div>`;
+      <div class="vimg"><img src="${esc(img)}" alt="${esc(name)} 證件"></div><div class="vinfo">${info}</div>`;
     V.hidden = false;
     document.body.style.overflow = 'hidden';
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }).catch(() => {});
@@ -391,6 +466,152 @@
     V.hidden = true; V.innerHTML = '';
     document.body.style.overflow = '';
     if (wake) { wake.release().catch(() => {}); wake = null; }
+  }
+
+  // ================= 上傳證件（只存在這支手機） =================
+  let UP = null;   // 上傳／修改中的草稿
+  function clearUP() {
+    if (UP && UP.ownUrl && UP.url) URL.revokeObjectURL(UP.url);
+    UP = null;
+  }
+  function certEditView(parts, q) {
+    const editing = parts[1] === 'edit' ? U.find(x => x.id === parts[2]) : null;
+    if (parts[1] === 'edit' && !editing) return notFound();
+    const key = editing ? 'e:' + editing.id : 'a';
+    if (!UP || UP.key !== key) {
+      clearUP();
+      const kind = editing ? editing.kind : (q.k === 't' ? 't' : 'd');
+      const [y, m, d] = editing ? editing.expires.split('.') : ['', '', ''];
+      UP = {
+        key, id: editing ? editing.id : null, kind, rot: 0, src: null, busy: false,
+        blob: editing ? editing.blob : null, url: editing ? upUrl(editing) : '', ownUrl: false,
+        name: editing ? editing.name : defaultUpName(kind), y: y ? String(+y) : '', m: m ? String(+m) : '', d: d ? String(+d) : '', note: editing ? (editing.note || '') : ''
+      };
+    }
+    let h = '';
+    if (!UP.id) {
+      h += `<div class="tabs">${['d', 't'].map(k => `<a href="#" data-act="ukind" data-v="${k}" class="${UP.kind === k ? 'on' : ''}">${KIND[k]}</a>`).join('')}</div>`;
+    }
+    h += `<h2>1. 證件照片</h2>`;
+    if (UP.busy) h += '<div class="note blue">照片處理中…</div>';
+    else if (UP.url) {
+      h += `<div class="card" style="padding:8px"><img class="upimg" src="${UP.url}" alt="證件照片預覽"></div>
+        <div class="btn-row" style="margin-bottom:6px"><button class="btn ghost sm" data-act="urot">↻ 旋轉</button><button class="btn ghost sm" data-act="upick">📷 重拍／換照片</button></div>
+        <p class="src" style="margin-top:0">兩指可放大照片，看清楚有效日期。</p>`;
+    } else {
+      h += `<button class="btn blue" style="width:100%" data-act="upick">📷 拍照或選擇照片</button>
+        <p class="src">證件放平、避免反光，整張拍進畫面。</p>`;
+    }
+    h += '<input type="file" accept="image/*" id="upfile" hidden>';
+    if (UP.kind === 'd') {
+      h += `<h2>2. 姓名</h2><input type="text" data-u="name" value="${esc(UP.name)}" autocomplete="name" aria-label="姓名">`;
+    } else {
+      h += `<h2>2. 車號</h2><div class="grid2">${D.fleet.tanks.map(t => `<button class="pick${normKey(UP.name) === normKey(t.plate) ? ' on' : ''}" data-act="uplate" data-v="${esc(t.plate)}">${esc(t.plate)}</button>`).join('')}</div>
+        <label class="field"><span>其他車號（不在上面時輸入）</span><input type="text" data-u="name" value="${esc(UP.name)}" autocapitalize="characters" aria-label="車號"></label>`;
+    }
+    h += `<h2>3. 有效日期（照片上的「有效日期／有效期限」）</h2>
+      <div class="rocdate">民國<input type="text" inputmode="numeric" maxlength="3" data-u="y" value="${esc(UP.y)}" aria-label="民國年" placeholder="117">年
+      <input type="text" inputmode="numeric" maxlength="2" data-u="m" value="${esc(UP.m)}" aria-label="月" placeholder="7">月
+      <input type="text" inputmode="numeric" maxlength="2" data-u="d" value="${esc(UP.d)}" aria-label="日" placeholder="8">日</div>
+      <div class="small" id="upstat" style="margin:8px 2px 0;min-height:28px"></div>`;
+    h += `<label class="field" style="margin-top:8px"><span>備註（選填，例如：新證、補發）</span><input type="text" data-u="note" value="${esc(UP.note)}"></label>`;
+    h += `<button class="btn red" style="width:100%" data-act="usave">💾 儲存到這支手機</button><div class="small" id="upmsg" style="color:var(--red);font-weight:700;margin-top:8px"></div>`;
+    h += `<p class="src">照片只存在這支手機，不會上傳到網路；換手機或清除瀏覽器資料會消失，建議把 App 加到主畫面。需要更新公司正式資料時，可在證件畫面按「傳給管理員」。</p>`;
+    return { title: editing ? `修改${KIND[UP.kind]}` : `上傳${KIND[UP.kind]}`, html: h, after: updStat };
+  }
+  function defaultUpName(kind) {
+    if (kind === 'd') { const dr = driver(); return dr ? (dr.id === 'other' ? (S.otherName || '') : dr.name) : ''; }
+    const tk = tank(); return tk ? tk.plate : '';
+  }
+  function upDate() {
+    const y = +UP.y, m = +UP.m, d = +UP.d;
+    if (!(y >= 80 && y <= 199 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
+    const dt = new Date(y + 1911, m - 1, d);
+    if (dt.getMonth() !== m - 1) return null;          // 例如 2 月 30 日
+    return `${y}.${pad(m)}.${pad(d)}`;
+  }
+  function updStat() {
+    const el = $('#upstat'); if (!el || !UP) return;
+    const s = upDate();
+    if (!s) { el.textContent = (UP.y || UP.m || UP.d) ? '日期還不完整或不正確' : ''; el.className = 'small muted'; return; }
+    const e = expiry(s);
+    el.className = 'small';
+    el.innerHTML = `民國 ${esc(s)} <span class="badge ${e.cls}">${esc(e.text)}</span>`;
+  }
+  async function loadImg(b) {
+    if (window.createImageBitmap) { try { return await createImageBitmap(b, { imageOrientation: 'from-image' }); } catch (e) { /* 改用 Image */ } }
+    const url = URL.createObjectURL(b);
+    const img = new Image(); img.src = url;
+    await img.decode();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return img;
+  }
+  function toJpeg(src, rot) {
+    const max = 1600, s = Math.min(1, max / Math.max(src.width, src.height));
+    const w = Math.round(src.width * s), h = Math.round(src.height * s), turn = rot % 180 !== 0;
+    const c = document.createElement('canvas'); c.width = turn ? h : w; c.height = turn ? w : h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(src, -w / 2, -h / 2, w, h);
+    return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('照片轉檔失敗')), 'image/jpeg', 0.85));
+  }
+  async function makeDraft() {
+    const blob = await toJpeg(UP.src, UP.rot);
+    if (UP.ownUrl && UP.url) URL.revokeObjectURL(UP.url);
+    UP.blob = blob; UP.url = URL.createObjectURL(blob); UP.ownUrl = true;
+  }
+  async function onFile(file) {
+    if (!file || !UP) return;
+    const mine = UP;
+    mine.busy = true; render();
+    let err = '';
+    try { mine.src = await loadImg(file); mine.rot = 0; if (UP === mine) await makeDraft(); }
+    catch (e) { err = '無法讀取這張照片，請改用相機拍照或換一張'; }
+    mine.busy = false;
+    if (UP === mine) { render(); if (err) { const m = $('#upmsg'); if (m) m.textContent = err; } }
+  }
+  async function saveUpload() {
+    const say = t => { const m = $('#upmsg'); if (m) m.textContent = t; };
+    if (!UP.blob) return say('請先拍照或選擇照片');
+    const name = UP.name.trim();
+    if (!name) return say(UP.kind === 'd' ? '請輸入姓名' : '請選擇或輸入車號');
+    const exp = upDate();
+    if (!exp) return say('請輸入正確的有效日期（民國 年／月／日）');
+    const now = new Date().toISOString();
+    const old = UP.id ? U.find(x => x.id === UP.id) : null;
+    const rec = {
+      id: UP.id || 'u' + Date.now().toString(36), kind: UP.kind, name: UP.kind === 't' ? name.toUpperCase() : name,
+      expires: exp, note: UP.note.trim(), blob: UP.blob, created: old ? old.created : now, updated: now
+    };
+    try { await DB.put(rec); }
+    catch (e) { return say('儲存失敗：手機空間不足，或瀏覽器在無痕模式。'); }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await reloadUploads();
+    const editing = !!UP.id;
+    clearUP();
+    if (editing && stack.length > 1) history.back();
+    else { replacing = true; location.replace('#/cert/u/' + rec.id); }
+  }
+  async function shareUpload(u) {
+    const say = t => { const m = $('#vmsg'); if (m) m.textContent = t; };
+    const text = `【證件更新】${KIND[u.kind]}：${u.name}，有效日期 ${u.expires}${u.note ? `（${u.note}）` : ''}`;
+    const fname = `${KIND[u.kind]}_${u.name}_${u.expires.replace(/\./g, '')}.jpg`;
+    try {
+      const file = new File([u.blob], fname, { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = upUrl(u); a.download = fname;
+    document.body.appendChild(a); a.click(); a.remove();
+    const ok = await copyText(text);
+    say(`這支手機不支援直接分享：已下載照片${ok ? '並複製說明文字' : ''}，請自行用 LINE 傳給管理員。`);
+  }
+  async function deleteUpload(u) {
+    if (!confirm(`確定刪除「${u.name}」的${KIND[u.kind]}照片？\n刪除後無法復原。`)) return;
+    try { await DB.del(u.id); } catch (e) { /* 已不存在 */ }
+    for (const [k, v] of urlCache) if (k.startsWith(u.id + ':')) { URL.revokeObjectURL(v); urlCache.delete(k); }
+    await reloadUploads();
+    if (stack.length > 1) history.back();
+    else { replacing = true; location.replace('#/cert/' + u.kind); }
   }
 
   // ================= 通報小幫手 =================
@@ -485,7 +706,7 @@
     h += `<h2>常用縣市（緊急電話預設）</h2>${countySel('sc')}`;
     h += `<h2>今日車次</h2><div class="list"><a class="row" href="#/trip"><span class="ic">🚛</span><span class="tx"><b>${t ? esc(t.plate) : '未設定'}</b><small>${pr ? esc(pr.name) : '選車號與油品'}</small></span><span class="go">›</span></a></div>`;
     h += `<h2>資料版本</h2><div class="card small">
-      應變流程／通報設定：${esc(D.app.dataDate)}<br>電話表：${esc(D.contacts.updated)}<br>證件：${esc(D.fleet.updated)}<br>SDS 製表：${esc(D.sds.date)}
+      應變流程／通報設定：${esc(D.app.dataDate)}<br>電話表：${esc(D.contacts.updated)}<br>證件：${esc(D.fleet.updated)}<br>這支手機上傳的證件：${U.length} 張（只存在本機）<br>SDS 製表：${esc(D.sds.date)}
       ${D.build ? `<br>程式版本：${esc(D.build.version)}（${esc(D.build.built)}）` : ''}</div>
       <div class="stack"><button class="btn ghost" data-act="checkupd">🔄 檢查更新</button><div class="small muted" id="updmsg"></div>
       ${D.app.pinHash ? '<button class="btn ghost" data-act="lock">🔒 鎖定（下次需輸入通行碼）</button>' : ''}</div>
@@ -569,7 +790,20 @@
       try { await swReg.update(); } catch (e) { if (m) m.textContent = '無法連線，請稍後再試'; return; }
       setTimeout(() => { if (m) m.textContent = (swReg.installing || swReg.waiting) ? '有新版本，下載完成後上方會出現「重新載入」' : '已是最新版本'; }, 1500);
     },
-    lock() { delete S.pin; save(); render(); }
+    lock() { delete S.pin; save(); render(); },
+    // 上傳證件
+    upick() { const f = $('#upfile'); if (f) f.click(); },
+    ukind(el) { if (!UP || UP.kind === el.dataset.v) return; UP.kind = el.dataset.v; UP.name = defaultUpName(UP.kind); render(); },
+    uplate(el) { if (!UP) return; UP.name = el.dataset.v; render(); },
+    async urot() {
+      if (!UP || !UP.blob || UP.busy) return;
+      try { if (!UP.src) UP.src = await loadImg(UP.blob); UP.rot = (UP.rot + 90) % 360; await makeDraft(); } catch (e) { /* 保持原圖 */ }
+      const y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    usave() { if (UP && !UP.busy) saveUpload(); },
+    uedit(el) { go('#/cert/edit/' + encodeURIComponent(el.dataset.id)); },
+    ushare(el) { const u = U.find(x => x.id === el.dataset.id); if (u) shareUpload(u); },
+    udel(el) { const u = U.find(x => x.id === el.dataset.id); if (u) deleteUpload(u); }
   };
   document.addEventListener('click', e => {
     const a = e.target.closest('[data-act]');
@@ -579,6 +813,7 @@
   });
   document.addEventListener('change', e => {
     if (e.target.matches('[data-county]')) { S.county = e.target.value; save(); render(); }
+    else if (e.target.id === 'upfile') { const f = e.target.files && e.target.files[0]; e.target.value = ''; onFile(f); }
   });
   document.addEventListener('input', e => {
     const t = e.target;
@@ -587,6 +822,15 @@
       document.querySelectorAll('#ents .ent').forEach(el => { el.hidden = !!q && !el.dataset.s.includes(q); });
     } else if (t.id === 'oname') { S.otherName = t.value.trim(); save(); }
     else if (t.dataset.r) { R[t.dataset.r] = t.value.trim(); updMsg(); }
+    else if (t.dataset.u && UP) {
+      const k = t.dataset.u;
+      if (k === 'y' || k === 'm' || k === 'd') {
+        t.value = t.value.replace(/\D/g, '');
+        UP[k] = t.value; updStat();
+        const next = k === 'y' && t.value.length === 3 ? 'm' : k === 'm' && t.value.length === 2 ? 'd' : '';
+        if (next) { const n = $(`[data-u="${next}"]`); if (n) n.focus(); }
+      } else UP[k] = t.value;
+    }
   });
   $('#back').addEventListener('click', goBack);
   $('#gear').addEventListener('click', () => go('#/settings'));

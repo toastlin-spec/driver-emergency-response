@@ -255,3 +255,13 @@ select:focus, input:focus { outline: 3px solid var(--blue); outline-offset: 1px;
 .pin input { text-align: center; font-size: 30px; letter-spacing: 10px; max-width: 260px; margin: 16px auto; display: block; }
 .pin .err { color: var(--red); min-height: 30px; font-weight: 700; }
 body.locked .sos, body.locked #gear { display: none !important; }
+
+/* ---------- 上傳證件 ---------- */
+.upimg { display: block; width: 100%; height: auto; border-radius: 8px; background: #fff; }
+.rocdate { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; font-size: 19px; font-weight: 700; white-space: nowrap; }
+.rocdate input[type=text] { width: 3.6em; flex: none; text-align: center; padding: 8px 2px; font-size: 22px; font-weight: 800; }
+.rocdate input[data-u=m], .rocdate input[data-u=d] { width: 2.8em; }
+.viewer .vacts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.viewer .vacts button { min-height: 48px; border: 2px solid rgba(255,255,255,.45); background: transparent; color: #fff; border-radius: 12px; font-size: 17px; font-weight: 700; padding: 0 12px; }
+.viewer .vacts button:active { background: rgba(255,255,255,.15); }
+.viewer #vmsg { margin-top: 8px; color: #ffd54f; }
