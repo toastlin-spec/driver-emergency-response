@@ -25,9 +25,9 @@ function Load-Bitmap($path) {
   $img.Dispose(); $ms.Dispose()
   $bmp
 }
-function Crop-Resize($bmp, $x, $y, $w, $h, [int]$maxSide = 1400) {
+function Crop-Resize($bmp, $x, $y, $w, $h, [int]$maxSide = 1400, [double]$up = 1.0) {
   $w = [math]::Min($w, $bmp.Width - $x); $h = [math]::Min($h, $bmp.Height - $y)
-  $s = [math]::Min(1.0, $maxSide / [math]::Max($w, $h))
+  $s = [math]::Min($up, $maxSide / [math]::Max($w, $h))
   $nw = [int]($w * $s); $nh = [int]($h * $s)
   $out = New-Object System.Drawing.Bitmap($nw, $nh)
   $g = [System.Drawing.Graphics]::FromImage($out)
@@ -77,7 +77,8 @@ $tanks = @(
   @{ src = "$PdfImgDir\hba3260_1.jpg";  out = 'tank-hba3260.jpg'; crop = @(1650, 0, 750, 1068); rot = 270 },
   @{ src = "$PdfImgDir\hba3287_1.jpg";  out = 'tank-hba3287.jpg'; crop = @(1530, 99, 870, 618);  rot = 0 },
   @{ src = "$PdfImgDir\hba3276_1.jpg";  out = 'tank-hba3276.jpg'; crop = @(897, 183, 1503, 1074); rot = 0 },
-  @{ src = (Join-Path $SrcDir '桶槽合格證汽油BA3286.jpg'); out = 'tank-hba3286.jpg'; crop = @(30, 40, 1020, 1420); rot = 270 },
+  # HBA-3286：115.04.14 新證（手機翻拍、解析度低，放大 3 倍讓手機全螢幕看得清楚）
+  @{ src = (Join-Path $SrcDir '桶槽合格證汽油HBA3286_118.png'); out = 'tank-hba3286.jpg'; crop = @(0, 0, 303, 225); rot = 0; up = 3 },
   @{ src = (Join-Path $SrcDir '桶槽合格證汽油275D.jpg');   out = 'tank-275d.jpg';    crop = @(40, 30, 1060, 1440); rot = 270 },
   @{ src = (Join-Path $SrcDir '桶槽合格證汽油HC073.jpg');  out = 'tank-hc073.jpg';   crop = @(90, 395, 960, 665);  rot = 0 },
   @{ src = (Join-Path $SrcDir '桶槽合格證柴油185D.jpg');   out = 'tank-185d.jpg';    crop = @(190, 25, 995, 680);  rot = 0 },
@@ -87,7 +88,7 @@ $tanks = @(
 foreach ($t in $tanks) {
   $bmp = Load-Bitmap $t.src
   $c = $t.crop
-  $out = Crop-Resize $bmp $c[0] $c[1] $c[2] $c[3] 1400
+  $out = Crop-Resize $bmp $c[0] $c[1] $c[2] $c[3] 1400 $(if ($t.up) { [double]$t.up } else { 1.0 })
   if ($t.rot -eq 270) { $out.RotateFlip([System.Drawing.RotateFlipType]::Rotate270FlipNone) }
   if ($t.rot -eq 90) { $out.RotateFlip([System.Drawing.RotateFlipType]::Rotate90FlipNone) }
   Save-Jpeg $out (Join-Path $OutDir $t.out) 78
