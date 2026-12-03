@@ -52,7 +52,7 @@ main { padding: 14px 14px 0; max-width: 720px; margin: 0 auto; outline: none; }
 
 /* ---------- 底部緊急撥號 ---------- */
 .sos {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 6px;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483646; /* 高於主機商注入的浮動標章，確保撥號鍵永遠點得到 */ display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 6px;
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line);
   box-shadow: 0 -4px 16px rgba(0,0,0,.08);
 }
@@ -223,7 +223,7 @@ select:focus, input:focus { outline: 3px solid var(--blue); outline-offset: 1px;
 .thumb { width: 64px; height: 44px; object-fit: cover; border-radius: 6px; flex: none; background: #ddd; }
 
 /* 全螢幕出示 */
-.viewer { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; display: flex; flex-direction: column; }
+.viewer { position: fixed; inset: 0; z-index: 2147483647; background: #000; color: #fff; display: flex; flex-direction: column; }
 .viewer .vtop { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px; }
 .viewer .vtop b { flex: 1; font-size: 22px; padding-left: 6px; }
 .viewer .vtop button { min-width: 56px; height: 52px; border: 2px solid rgba(255,255,255,.4); background: transparent; color: #fff; border-radius: 12px; font-size: 18px; font-weight: 700; padding: 0 12px; }
