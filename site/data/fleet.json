@@ -1,0 +1,20 @@
+{
+  "updated": "115.12.03",
+  "note": "日期為民國年。換證時：新證影像放上一層資料夾 → 執行 tools\\process-images.ps1（必要時調整裁切座標）→ 修改本檔日期",
+  "drivers": [
+    { "id": "chen", "name": "陳健明", "type": "罐槽車", "kind": "複訓", "issued": "115.09.14", "expires": "117.10.17", "issuer": "財團法人中國生產力中心中區服務處", "img": "files/certs/driver-chen.jpg" },
+    { "id": "wu",   "name": "吳泰霖", "type": "罐槽車", "kind": "複訓", "issued": "114.04.14", "expires": "116.05.02", "issuer": "財團法人中國生產力中心中區服務處", "img": "files/certs/driver-wu.jpg" },
+    { "id": "yeh",  "name": "葉瑞麟", "type": "罐槽車", "kind": "複訓", "issued": "114.06.09", "expires": "116.08.13", "issuer": "社團法人中華民國工業安全衛生協會附設台中職業訓練中心", "img": "files/certs/driver-yeh.jpg" }
+  ],
+  "tanks": [
+    { "plate": "HBA-3260", "fuel": "",   "serial": "10913", "liters": 32000, "issued": "115.04.02", "expires": "118.04.01", "img": "files/certs/tank-hba3260.jpg" },
+    { "plate": "HBA-3276", "fuel": "",   "serial": "10917", "liters": 32000, "issued": "115.04.10", "expires": "118.04.09", "img": "files/certs/tank-hba3276.jpg" },
+    { "plate": "HBA-3286", "fuel": "汽油", "serial": "10919", "liters": 32000, "issued": "114.09.09", "expires": "115.04.06", "img": "files/certs/tank-hba3286.jpg", "note": "檔案中為舊證，待提供新證" },
+    { "plate": "HBA-3287", "fuel": "",   "serial": "10918", "liters": 32000, "issued": "115.04.10", "expires": "118.04.09", "img": "files/certs/tank-hba3287.jpg" },
+    { "plate": "18-5D",    "fuel": "柴油", "serial": "10439", "liters": 32000, "issued": "113.11.04", "expires": "116.11.03", "img": "files/certs/tank-185d.jpg" },
+    { "plate": "20-5D",    "fuel": "柴油", "serial": "10441", "liters": 32000, "issued": "113.12.03", "expires": "116.12.02", "img": "files/certs/tank-205d.jpg" },
+    { "plate": "27-5D",    "fuel": "汽油", "serial": "10505", "liters": 32000, "issued": "114.01.07", "expires": "117.01.06", "img": "files/certs/tank-275d.jpg" },
+    { "plate": "HC-073",   "fuel": "汽油", "serial": "10541", "liters": 32000, "issued": "114.06.17", "expires": "117.06.16", "img": "files/certs/tank-hc073.jpg" },
+    { "plate": "HC-082",   "fuel": "柴油", "serial": "10537", "liters": 32000, "issued": "114.06.27", "expires": "117.06.26", "img": "files/certs/tank-hc082.jpg" }
+  ]
+}

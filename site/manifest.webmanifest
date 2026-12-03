@@ -1,0 +1,17 @@
+{
+  "name": "緊急應變（台中廠油運）",
+  "short_name": "緊急應變",
+  "description": "油罐車司機用：事故應變步驟、SDS、緊急電話、證件",
+  "lang": "zh-Hant-TW",
+  "start_url": "./#/",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#c62828",
+  "theme_color": "#c62828",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

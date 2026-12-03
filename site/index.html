@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#c62828">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="緊急應變">
+<meta name="format-detection" content="telephone=no">
+<title>緊急應變</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar" id="bar">
+  <button class="bar-back" id="back" aria-label="返回" hidden>‹</button>
+  <h1 class="bar-title" id="title">緊急應變</h1>
+  <span class="net" id="net" hidden>離線中</span>
+  <button class="bar-btn" id="gear" aria-label="設定" hidden>⚙</button>
+</header>
+<div class="update" id="update" hidden>
+  <span>資料已更新</span><button id="update-btn">重新載入</button>
+</div>
+<main id="main" tabindex="-1"><p class="loading">載入中…</p></main>
+<nav class="sos" id="sos" aria-label="緊急撥號">
+  <a class="sos-119" href="tel:119"><b>119</b><small>消防・救護</small></a>
+  <a class="sos-110" href="tel:110"><b>110</b><small>警察</small></a>
+  <a class="sos-disp" id="sos-disp" href="#/settings"><b>📞 調度</b><small id="sos-disp-name">請先設定</small></a>
+</nav>
+<div class="viewer" id="viewer" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
