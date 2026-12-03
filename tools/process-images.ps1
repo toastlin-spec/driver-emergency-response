@@ -1,0 +1,93 @@
+﻿# 證件影像處理：運送證遮蔽個資、桶槽證轉正裁切壓縮
+# 原始檔放在專案上一層資料夾（不進 Git）；輸出到 site/files/certs
+# 用法：powershell -File tools\process-images.ps1
+param(
+  [string]$SrcDir = (Resolve-Path "$PSScriptRoot\..\..").Path,
+  [string]$OutDir = "$PSScriptRoot\..\site\files\certs",
+  [string]$PdfImgDir = "$env:TEMP\eapp-pdfimg"
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+New-Item -ItemType Directory -Force -Path $OutDir, $PdfImgDir | Out-Null
+
+$codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
+function Save-Jpeg($bmp, $path, [int]$q = 80) {
+  $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]$q)
+  $bmp.Save($path, $codec, $ep)
+}
+function Load-Bitmap($path) {
+  # 讀進記憶體再開，避免鎖住原檔
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $ms = New-Object IO.MemoryStream(, $bytes)
+  $img = [System.Drawing.Image]::FromStream($ms)
+  $bmp = New-Object System.Drawing.Bitmap($img)
+  $img.Dispose(); $ms.Dispose()
+  $bmp
+}
+function Crop-Resize($bmp, $x, $y, $w, $h, [int]$maxSide = 1400) {
+  $w = [math]::Min($w, $bmp.Width - $x); $h = [math]::Min($h, $bmp.Height - $y)
+  $s = [math]::Min(1.0, $maxSide / [math]::Max($w, $h))
+  $nw = [int]($w * $s); $nh = [int]($h * $s)
+  $out = New-Object System.Drawing.Bitmap($nw, $nh)
+  $g = [System.Drawing.Graphics]::FromImage($out)
+  $g.InterpolationMode = 'HighQualityBicubic'; $g.SmoothingMode = 'HighQuality'; $g.PixelOffsetMode = 'HighQuality'
+  $g.DrawImage($bmp, (New-Object System.Drawing.Rectangle(0, 0, $nw, $nh)), (New-Object System.Drawing.Rectangle($x, $y, $w, $h)), 'Pixel')
+  $g.Dispose()
+  $out
+}
+
+# ---------- 危險物品運送人員訓練證明書：遮蔽 身分證、出生日期、住址 ----------
+# 座標為原圖像素 [x, y, w, h]
+$drivers = @(
+)
+foreach ($d in $drivers) {
+  $bmp = Load-Bitmap (Join-Path $SrcDir $d.src)
+  $scale = 3   # 放大 3 倍讓手機上看得清楚
+  $big = Crop-Resize $bmp 0 0 $bmp.Width $bmp.Height 99999
+  $big2 = New-Object System.Drawing.Bitmap(($bmp.Width * $scale), ($bmp.Height * $scale))
+  $g = [System.Drawing.Graphics]::FromImage($big2)
+  $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+  $g.DrawImage($bmp, 0, 0, $big2.Width, $big2.Height)
+  $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 38, 50, 56))
+  $font = New-Object System.Drawing.Font('Microsoft JhengHei', [float](9 * $scale), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+  $fb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+  foreach ($m in $d.masks) {
+    $r = New-Object System.Drawing.Rectangle(($m[0] * $scale), ($m[1] * $scale), ($m[2] * $scale), ($m[3] * $scale))
+    $g.FillRectangle($brush, $r)
+    $g.DrawString('已遮蔽', $font, $fb, [float]($r.X + 6), [float]($r.Y + ($r.Height - 9 * $scale) / 2 - 2))
+  }
+  $g.Dispose(); $big.Dispose()
+  Save-Jpeg $big2 (Join-Path $OutDir $d.out) 82
+  "driver -> $($d.out)  $($big2.Width)x$($big2.Height)"
+  $big2.Dispose(); $bmp.Dispose()
+}
+
+# ---------- 桶槽合格證 ----------
+# rot: 0 不轉；270 = 逆時針 90 度（原圖卡片頂端在右側）
+$pdfs = @('HBA-3260', 'HBA-3287', 'HBA3276')
+foreach ($p in $pdfs) {
+  $pdf = Join-Path $SrcDir "桶槽合格證$p.pdf"
+  & "$PSScriptRoot\pdf-to-images.ps1" -Pdf $pdf -OutDir $PdfImgDir -Width 2400 -Prefix ($p.Replace('-', '').ToLower() + '_') | Out-Null
+}
+$tanks = @(
+  @{ src = "$PdfImgDir\hba3260_1.jpg";  out = 'tank-hba3260.jpg'; crop = @(1650, 0, 750, 1068); rot = 270 },
+  @{ src = "$PdfImgDir\hba3287_1.jpg";  out = 'tank-hba3287.jpg'; crop = @(1530, 99, 870, 618);  rot = 0 },
+  @{ src = "$PdfImgDir\hba3276_1.jpg";  out = 'tank-hba3276.jpg'; crop = @(897, 183, 1503, 1074); rot = 0 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證汽油BA3286.jpg'); out = 'tank-hba3286.jpg'; crop = @(30, 40, 1020, 1420); rot = 270 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證汽油275D.jpg');   out = 'tank-275d.jpg';    crop = @(40, 30, 1060, 1440); rot = 270 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證汽油HC073.jpg');  out = 'tank-hc073.jpg';   crop = @(90, 395, 960, 665);  rot = 0 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證柴油185D.jpg');   out = 'tank-185d.jpg';    crop = @(190, 25, 995, 680);  rot = 0 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證柴油205D.jpg');   out = 'tank-205d.jpg';    crop = @(30, 455, 1030, 725); rot = 0 },
+  @{ src = (Join-Path $SrcDir '桶槽合格證柴油HC082.jpg');  out = 'tank-hc082.jpg';   crop = @(100, 590, 910, 640); rot = 0 }
+)
+foreach ($t in $tanks) {
+  $bmp = Load-Bitmap $t.src
+  $c = $t.crop
+  $out = Crop-Resize $bmp $c[0] $c[1] $c[2] $c[3] 1400
+  if ($t.rot -eq 270) { $out.RotateFlip([System.Drawing.RotateFlipType]::Rotate270FlipNone) }
+  if ($t.rot -eq 90) { $out.RotateFlip([System.Drawing.RotateFlipType]::Rotate90FlipNone) }
+  Save-Jpeg $out (Join-Path $OutDir $t.out) 78
+  "tank -> $($t.out)  $($out.Width)x$($out.Height)"
+  $out.Dispose(); $bmp.Dispose()
+}

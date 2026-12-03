@@ -1,0 +1,16 @@
+# 原始資料（含身分證、出生日期、住址等個資）一律不進版控
+# 原始檔請放在本資料夾的「上一層」，由 tools 腳本讀取後輸出遮蔽／整理過的檔案
+*.docx
+*.doc
+*.xlsx
+*.xls
+*.jfif
+*.heic
+原始資料/
+
+# 系統與暫存檔
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
+*.tmp

@@ -1,0 +1,34 @@
+﻿# 本機預覽伺服器（只給自己電腦測試用）：http://localhost:8080/
+param([int]$Port = 8080, [string]$Root = "$PSScriptRoot\..\site")
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path $Root).Path
+$mime = @{
+  '.html' = 'text/html; charset=utf-8'; '.css' = 'text/css; charset=utf-8'; '.js' = 'text/javascript; charset=utf-8'
+  '.json' = 'application/json; charset=utf-8'; '.webmanifest' = 'application/manifest+json; charset=utf-8'
+  '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.svg' = 'image/svg+xml'; '.pdf' = 'application/pdf'; '.txt' = 'text/plain; charset=utf-8'
+}
+$l = New-Object Net.HttpListener
+$l.Prefixes.Add("http://localhost:$Port/")
+$l.Start()
+"Serving $Root at http://localhost:$Port/"
+while ($l.IsListening) {
+  $ctx = $l.GetContext()
+  $res = $ctx.Response
+  try {
+    $path = [Uri]::UnescapeDataString($ctx.Request.Url.AbsolutePath).TrimStart('/')
+    if ($path -eq '' -or $path.EndsWith('/')) { $path += 'index.html' }
+    $full = [IO.Path]::GetFullPath((Join-Path $Root $path))
+    if (-not $full.StartsWith($Root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $full -PathType Leaf)) {
+      $res.StatusCode = 404; $b = [Text.Encoding]::UTF8.GetBytes('404'); $res.OutputStream.Write($b, 0, $b.Length)
+    } else {
+      $ext = [IO.Path]::GetExtension($full).ToLower()
+      $res.ContentType = $(if ($mime[$ext]) { $mime[$ext] } else { 'application/octet-stream' })
+      $res.Headers.Add('Cache-Control', 'no-cache')
+      $b = [IO.File]::ReadAllBytes($full)
+      $res.ContentLength64 = $b.Length
+      $res.OutputStream.Write($b, 0, $b.Length)
+    }
+    "$($ctx.Request.HttpMethod) /$path $($res.StatusCode)"
+  } catch { "ERR $($_.Exception.Message)" }
+  finally { try { $res.OutputStream.Close() } catch {} }
+}
