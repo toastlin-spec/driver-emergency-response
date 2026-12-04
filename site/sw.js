@@ -1,7 +1,7 @@
 /* Service Worker：整個 App（含 SDS 頁面圖、證件圖）預先快取，沒有網路也能用。
    VERSION 與 ASSETS 由 tools/build.ps1 自動產生，請勿手動修改 BUILD 區塊。 */
 // @@BUILD_START
-const VERSION = '9cc38cad2a';
+const VERSION = 'cb9891cd98';
 const ASSETS = [
   './',
   'app.css',
@@ -11,6 +11,7 @@ const ASSETS = [
   'data/fleet.json',
   'data/procedures.json',
   'data/sds.json',
+  'data/tow.json',
   'files/certs/tank-185d.jpg',
   'files/certs/tank-205d.jpg',
   'files/certs/tank-275d.jpg',

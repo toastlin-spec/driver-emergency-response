@@ -237,6 +237,9 @@ select:focus, input:focus { outline: 3px solid var(--blue); outline-offset: 1px;
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .chip { min-height: 50px; padding: 6px 14px; border-radius: 99px; border: 2px solid var(--line); background: var(--card); font-size: 18px; font-weight: 600; }
 .chip.on { background: var(--red); border-color: var(--red); color: #fff; }
+a.chip { display: inline-flex; align-items: center; justify-content: center; min-width: 50px; text-decoration: none; color: inherit; }
+.ent .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.ent .tags .badge:not(.ok):not(.warn) { background: var(--line); }
 @media (prefers-color-scheme: dark) { .chip.on { color: #1a1a1a; } }
 .msg { white-space: pre-wrap; font-size: 19px; background: var(--card); border: 2px dashed var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
 .field { margin-bottom: 12px; }

@@ -64,7 +64,7 @@
 
   // ---------- 載入資料 ----------
   async function loadData() {
-    const names = ['app', 'contacts', 'procedures', 'sds', 'fleet'];
+    const names = ['app', 'contacts', 'procedures', 'sds', 'fleet', 'tow'];
     const got = await Promise.all(names.map(n => fetch(`data/${n}.json`, { cache: 'no-cache' }).then(r => {
       if (!r.ok) throw new Error(`data/${n}.json ${r.status}`); return r.json();
     })));
@@ -350,7 +350,8 @@
       const n = cat.id === 'osh' ? cat.items.length : cat.items.filter(i => i.counties.includes(c)).length;
       h += `<a class="cat" href="#/tel/${cat.id}"><span class="i">${cat.icon}</span>${esc(cat.name)}<small>${cat.id === 'osh' ? '全國' : esc(c)} ${n} 筆</small></a>`;
     }
-    h += `<a class="cat" href="#/tel/tire"><span class="i">🛞</span>爆胎搶修<small>${D.contacts.tire.length} 筆</small></a></div>`;
+    h += `<a class="cat" href="#/tel/tire"><span class="i">🛞</span>爆胎搶修<small>${D.contacts.tire.length} 筆</small></a>`;
+    h += `<a class="cat" href="#/tel/tow"><span class="i">🛣️</span>國道拖救<small>特約 ${D.tow.items.length} 家</small></a></div>`;
     const inChain = new Set(chain.map(x => x.name));
     const others = D.contacts.company.filter(x => !inChain.has(x.name));
     h += `<h2>公司其他電話</h2><div class="list">${others.map(x => `<div class="row"><span class="tx"><b>${esc(x.name)}</b><small>${esc(x.unit)}・${esc(x.title)}</small></span><span class="acts">${callBtns(x.mobile)}</span></div>`).join('')}
@@ -366,7 +367,33 @@
       ${i.addr ? `<div class="ad">${esc(i.addr)}</div>` : ''}${i.note ? `<div class="nt">${esc(i.note)}</div>` : ''}
       <div class="acts">${callBtns(i.tel, true)}${i.tel2 ? callBtns(i.tel2, true) : ''}${i.addr ? `<a class="call nav" href="${mapUrl(i.addr)}" target="_blank" rel="noopener">🧭 導航</a>` : ''}</div></div>`;
   }
+  // 國道特約拖救：依區段、只看可拖大型車
+  function towView(q) {
+    const T = D.tow, s = Number(q.s) || 0, big = q.big !== '0', c = county();
+    const link = (ns, nb) => { const p = [ns ? 's=' + ns : '', nb ? '' : 'big=0'].filter(Boolean).join('&'); return '#/tel/tow' + (p ? '?' + p : ''); };
+    const ent = i => `<div class="ent" data-s="${esc([i.name, i.addr, i.county, i.free, i.tel].join(' ').toLowerCase())}"><div class="nm">${esc(i.name)}</div>
+      <div class="tags">${i.large ? '<span class="badge ok">大型 ✔</span>' : '<span class="badge warn">只拖小型</span>'}<span class="badge">${i.secs.length ? '區段 ' + i.secs.join('、') : '區段未標示'}</span></div>
+      ${i.addr ? `<div class="ad">${esc(i.addr)}</div>` : ''}${i.note ? `<div class="nt">⚠ ${esc(i.note)}</div>` : ''}
+      <div class="acts">${i.free ? callBtns(i.free, true) : ''}${i.tel ? callBtns(i.tel, true) : ''}${i.addr ? `<a class="call nav" href="${mapUrl(i.addr)}" target="_blank" rel="noopener">🧭 導航</a>` : ''}</div></div>`;
+    const sort = list => list.sort((a, b) => ((b.county === c) - (a.county === c)) || (Math.min(...a.secs, 9) - Math.min(...b.secs, 9)) || a.name.localeCompare(b.name, 'zh-Hant'));
+    const ok = i => !big || i.large;
+    let h = `<div class="note small">國道上故障需要拖救：<b>先通報調度</b>，再依所在區段撥特約廠商（優先撥 0800 免付費）。曳引車／油罐車請找標示「大型 ✔」的廠商。</div>`;
+    h += `<h2>所在區段</h2><div class="chips">${[0, ...T.sections.map(x => x.n)].map(n =>
+      `<a class="chip${n === s ? ' on' : ''}" href="${link(n, big)}" data-replace>${n ? (n === 7 ? '7（國5）' : n) : '全部'}</a>`).join('')}</div>`;
+    const sec = T.sections.find(x => x.n === s);
+    h += sec ? `<div class="note blue small"><b>第 ${s} 區段</b><br>${sec.roads.map(esc).join('<br>')}<br><span class="muted">上、下游各放寬一個交流道為緩衝區，鄰近區段的拖救車也可支援</span></div>`
+      : `<div class="note blue small">台中附近：國道1號以<b>台中交流道</b>、國道3號以<b>和美交流道</b>為第 3／第 4 區段分界；國道4號屬第 3 區段，國道6號屬第 4 區段。</div>`;
+    h += `<div class="chips"><a class="chip${big ? ' on' : ''}" href="${link(s, !big)}" data-replace>🚛 只看可拖大型車</a></div>`;
+    const main = sort(T.items.filter(i => ok(i) && (!s || i.secs.includes(s))));
+    const unl = s ? sort(T.items.filter(i => ok(i) && !i.secs.length)) : [];
+    if (main.length + unl.length > 6) h += `<input class="search" type="search" placeholder="搜尋名稱、地址、電話" data-filter aria-label="搜尋">`;
+    h += `<div id="ents"><div class="list">${main.map(ent).join('') || '<div class="note">這個區段沒有符合的廠商。</div>'}</div>`;
+    if (unl.length) h += `<h2>區段未標示（只列在全區表）</h2><div class="list">${unl.map(ent).join('')}</div>`;
+    h += `</div><p class="src">資料來源：${esc(T.source)}；區段依${esc(T.rule)}（整理 ${esc(T.updated)}）。標示 ⚠ 者為各表資料不一致，待核對。</p>`;
+    return { title: '🛣️ 國道特約拖救', html: h };
+  }
   function telCatView(id, q) {
+    if (id === 'tow') return towView(q);
     if (id === 'tire') {
       return { title: '🛞 爆胎搶修', html: `<div class="list">${D.contacts.tire.map(t => entHtml({ name: t.name, tel: fmtTel(t.tel), note: t.type })).join('')}</div>` };
     }
