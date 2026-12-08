@@ -58,7 +58,9 @@
   // 姓名一律自己輸入（舊版從運送證名單點選的，名單已移除，要重新輸入）
   if ('driver' in S) { if (S.driver === 'other' && S.otherName) S.name = S.otherName; delete S.driver; delete S.otherName; save(); }
   const driver = () => S.name ? { name: S.name } : null;
-  const trip = () => S.trip || null;
+  // 只有要選車次的單位（app.json units 的 trip: true，目前是油運）才用今日車次；貨櫃、平板不用
+  const useTrip = () => !!(unit() || {}).trip;
+  const trip = () => (useTrip() && S.trip) || null;
   const tank = () => trip() && D.fleet.tanks.find(t => t.plate === trip().plate);
   const product = () => trip() && D.sds.products.find(p => p.id === trip().product);
   const county = () => S.county || D.app.defaultCounty;
@@ -210,7 +212,7 @@
         <span class="pl">${esc(t.plate)}</span><br><span class="pr">${pr ? `${esc(pr.name)}・${esc(pr.un)}` : '未選油品'}</span>
         ${stale ? '<br><span class="small" style="color:var(--orange);font-weight:700">之前設定的車次，請確認今天是否相同</span>' : ''}
         </span><span class="chg">更換 ›</span></a>`;
-    } else {
+    } else if (useTrip()) {
       h += `<a class="card trip stale" href="#/trip"><span class="ic">🚛</span><span class="tx"><b>設定今日車次</b><br>
         <span class="small muted">選車號與油品，SDS 和桶槽證會自動對應</span></span><span class="chg">設定 ›</span></a>`;
     }
@@ -659,7 +661,7 @@
   const MAN = { d: null, p: null };
   const loadManual = () => MAN.p || (MAN.p = fetch('data/manual.json').then(r => { if (!r.ok) throw new Error('manual.json ' + r.status); return r.json(); })
     .then(j => (MAN.d = j)).catch(e => { MAN.p = null; throw e; }));
-  const UNIT_NAME = { oil: '油運', container: '貨櫃' };
+  const UNIT_NAME = { oil: '油運', container: '貨櫃', flatbed: '平板' };
   // 內文：**粗體** 標成紅字重點，換行照原樣
   const manText = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b class="hl">$1</b>').replace(/\n/g, '<br>');
   const unitBadge = s => s.unit ? `<span class="badge man-u${s.unit === S.unit ? ' ok' : ''}">${esc(UNIT_NAME[s.unit] || '')}</span>` : '';
@@ -904,7 +906,7 @@
       <div id="locbox">${fwyHtml()}</div><div class="small muted" id="gpsmsg" style="margin-top:6px">${esc(R.gps)}</div></div>
       <label class="field"><span>地點描述（例：國道1號南下170公里、XX加油站前）</span><input type="text" data-r="place" value="${esc(R.place)}"></label>
       <label class="field"><span>補充說明（選填）</span><input type="text" data-r="extra" value="${esc(R.extra)}"></label>`;
-    if (!trip()) h += `<div class="note">尚未設定今日車次，通報內容不會有車號與油品。<a href="#/trip">去設定 ›</a></div>`;
+    if (useTrip() && !trip()) h += `<div class="note">尚未設定今日車次，通報內容不會有車號與油品。<a href="#/trip">去設定 ›</a></div>`;
     h += `<h2>通報內容</h2><div class="msg" id="msg"></div>`;
     h += `<div class="stack">${d ? `<a class="btn green" href="tel:${esc(dial(d.mobile))}">📞 撥給${esc(d.title)} ${esc(d.name)}</a>
       <a class="btn blue" id="smsbtn" href="#">💬 簡訊傳給 ${esc(d.name)}</a>` : '<a class="btn" href="#/settings">先設定所屬單位</a>'}
@@ -951,7 +953,7 @@
     }
     const t = trip(), pr = product();
     h += `<h2>常用縣市（緊急電話預設）</h2>${countySel('sc')}`;
-    h += `<h2>今日車次</h2><div class="list"><a class="row" href="#/trip"><span class="ic">🚛</span><span class="tx"><b>${t ? esc(t.plate) : '未設定'}</b><small>${pr ? esc(pr.name) : '選車號與油品'}</small></span><span class="go">›</span></a></div>`;
+    if (useTrip()) h += `<h2>今日車次</h2><div class="list"><a class="row" href="#/trip"><span class="ic">🚛</span><span class="tx"><b>${t ? esc(t.plate) : '未設定'}</b><small>${pr ? esc(pr.name) : '選車號與油品'}</small></span><span class="go">›</span></a></div>`;
     h += `<h2>資料版本</h2><div class="card small">
       應變流程／通報設定：${esc(D.app.dataDate)}<br>電話表：${esc(D.contacts.updated)}<br>證件：${esc(D.fleet.updated)}<br>這支手機上傳的證件：${U.length} 張（只存在本機）<br>SDS 製表：${esc(D.sds.date)}
       ${D.build ? `<br>程式版本：${esc(D.build.version)}（${esc(D.build.built)}）` : ''}</div>
