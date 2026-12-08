@@ -5,6 +5,12 @@
     { "name": "台塑石化 服務專線", "tel": "0800-060-088" }
   ],
   "date": "2025-02-20",
+  "erg": {
+    "edition": "2024", "guide": "128", "title": "易燃液體（不溶於水）",
+    "spill": 50, "large": 300, "fire": 800,
+    "note": "人員待在上風、高處或上游；油氣比空氣重，會沿地面擴散、積在水溝與低窪處",
+    "source": "美國運輸部 Emergency Response Guidebook 2024，指南 128（汽油 UN1203、柴油 UN1202）"
+  },
   "products": [
     {
       "id": "g92", "name": "92 無鉛汽油", "short": "92", "color": "#1565c0",

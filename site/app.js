@@ -146,7 +146,8 @@
   function go(h) { if ((location.hash || '#/') === h) render(); else location.hash = h; }
 
   let T = null;          // 車次選擇暫存
-  const R = { type: '', injury: '', fire: '', leak: '', place: '', extra: '', pos: null, gps: '' };  // 通報小幫手
+  // 通報小幫手與緊急求救共用：pos 定位、fwy 國道里程、fdir 行車方向
+  const R = { type: '', injury: '', fire: '', leak: '', place: '', extra: '', pos: null, gps: '', fwy: null, fdir: '', locating: false };
 
   function render() {
     if (!D.app) return;
@@ -166,6 +167,7 @@
         case 'tel': v = parts[1] ? telCatView(parts[1], q) : telView(); break;
         case 'cert': v = certView(parts, q); break;
         case 'report': v = reportView(); break;
+        case 'sos': v = sosView(); break;
         case 'settings': v = settingsView(false); break;
         case 'trip': v = tripView(); break;
         default: v = homeView(); parts.length = 0;
@@ -198,6 +200,8 @@
     const dr = driver(), u = unit(), t = trip(), tk = tank(), pr = product();
     const stale = t && t.date !== todayKey();
     let h = `<div class="who"><span>${dr ? `<b>${esc(dr.name)}</b>` : '未選司機'}・${esc(u ? u.name : '')}</span><a href="#/settings" class="small">變更</a></div>`;
+    h += `<button class="sos-hold" data-act="soshint" aria-label="緊急求救：按住 2 秒"><span class="i">🆘</span><span>緊急求救<small>按住 2 秒</small></span></button>
+      <div class="small muted" id="soshint" hidden>要<b>按住不放 2 秒</b>才會進入求救畫面（避免誤觸）</div>`;
     if (t && tk) {
       h += `<a class="card trip${stale ? ' stale' : ''}" href="#/trip"><span class="ic">🚛</span><span class="tx">
         <span class="pl">${esc(t.plate)}</span><br><span class="pr">${pr ? `${esc(pr.name)}・${esc(pr.un)}` : '未選油品'}</span>
@@ -235,6 +239,17 @@
   }
 
   // ================= 事故應變 =================
+  // 隔離距離（ERG 指南 128）；mode：fire／spill 強調對應的格子，all 不強調，sos 精簡版
+  function ergBox(mode) {
+    const E = D.sds.erg;
+    if (!E) return '';
+    const hi = k => (mode === k ? ' hi' : '');
+    return `<div class="erg"><div class="erg-h">⛔ 隔離距離<small>汽油・柴油（ERG ${esc(E.edition)} 指南 ${esc(E.guide)}）</small></div>
+      <div class="erg-g"><div class="${hi('spill')}"><b>${E.spill}</b>公尺<small>洩漏<br>四周隔離</small></div>
+      <div class="${hi('spill')}"><b>${E.large}</b>公尺<small>大量洩漏<br>下風處疏散</small></div>
+      <div class="${hi('fire')}"><b>${E.fire}</b>公尺<small>槽車起火<br>四周隔離疏散</small></div></div>
+      <div class="erg-n">${esc(E.note)}</div>${mode === 'sos' ? '' : `<div class="erg-s">${esc(E.source)}；實際範圍依消防人員指示</div>`}</div>`;
+  }
   function actBtn(a) {
     switch (a) {
       case 'dispatch': {
@@ -273,6 +288,7 @@
     const p = P.procedures.find(x => x.id === id);
     if (!p) return notFound();
     let h = `<a class="alert warn" href="#/proc/night"><span class="i">🌙</span><span>夜間發生？先看夜間事故原則 ›</span></a>`;
+    if (p.erg) h += ergBox(p.erg);
     h += stepsHtml(p.steps);
     const end = typeof p.end === 'string' ? P[p.end] : p.end;
     if (end) h += `<div class="box end"><h3>✅ ${esc(end.t)}</h3><ul><li>${esc(end.ok)}</li><li class="bad">${esc(end.bad)}</li></ul></div>`;
@@ -310,6 +326,7 @@
       <div class="nm">${esc(p.name)}</div><div class="un">${esc(p.un)}</div>
       <div class="meta">${esc(p.cls)}・包裝類別 ${esc(p.pg)}・${esc(p.look)}</div>
       <div class="pictos"><span class="signal">${esc(p.signal)}</span>${p.pictos.map(k => PICTO[k] || '').join('')}</div></div>`;
+    h += ergBox('all');
     h += `<div class="card sec fire"><h3>🔥 滅火</h3>${ul(p.fire)}</div>`;
     h += `<div class="card sec spill"><h3>🛢️ 洩漏處理</h3>${ul(p.spill)}</div>`;
     h += `<div class="card sec aid"><h3>⛑️ 急救</h3><div class="aid-grid">
@@ -641,20 +658,169 @@
     else { replacing = true; location.replace('#/cert/' + u.kind); }
   }
 
+  // ================= 國道里程換算（GPS → 國道幾 K、哪兩個交流道之間） =================
+  // 資料：data/fwy.json（tools/build-fwy.ps1 由高公局開放資料產生），第一次用到才載入；離線也能算
+  const DIRN = { S: '南向', N: '北向', E: '東向', W: '西向' };
+  const FWY = (() => {
+    let p = null, secs = [], dirs = {};
+    const KY = 110574;
+    const load = () => p || (p = fetch('data/fwy.json').then(r => { if (!r.ok) throw new Error('fwy ' + r.status); return r.json(); }).then(j => {
+      secs = j.secs.map(([ri, dir, a, b, k0, k1, c]) => {
+        const n = c.length / 2, x = new Float64Array(n), y = new Float64Array(n);
+        let X = 0, Y = 0, x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+        for (let i = 0; i < n; i++) {
+          X += c[i * 2]; Y += c[i * 2 + 1]; x[i] = X / 1e5; y[i] = Y / 1e5;
+          if (x[i] < x0) x0 = x[i]; if (x[i] > x1) x1 = x[i]; if (y[i] < y0) y0 = y[i]; if (y[i] > y1) y1 = y[i];
+        }
+        const kx = Math.cos((y0 + y1) / 2 * Math.PI / 180) * 111320, cum = new Float64Array(n);
+        for (let i = 1; i < n; i++) cum[i] = cum[i - 1] + Math.hypot((x[i] - x[i - 1]) * kx, (y[i] - y[i - 1]) * KY);
+        const road = j.roads[ri];
+        (dirs[road] = dirs[road] || new Set()).add(dir);
+        return { road, dir, a, b, k0, k1, x, y, cum, n, box: [x0, y0, x1, y1] };
+      });
+      return j;
+    }).catch(e => { p = null; throw e; }));
+    // 點到路段的最近距離（公尺）、對應里程、該處行車方位角
+    function near(s, lat, lng) {
+      const kx = Math.cos(lat * Math.PI / 180) * 111320;
+      let best = Infinity, along = 0, bear = 0;
+      for (let i = 0; i < s.n - 1; i++) {
+        const ax = (s.x[i] - lng) * kx, ay = (s.y[i] - lat) * KY, dx = (s.x[i + 1] - s.x[i]) * kx, dy = (s.y[i + 1] - s.y[i]) * KY;
+        const l2 = dx * dx + dy * dy;
+        let t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < best) { best = d; along = s.cum[i] + t * (s.cum[i + 1] - s.cum[i]); bear = Math.atan2(dx, dy) * 180 / Math.PI; }
+      }
+      const len = s.cum[s.n - 1];
+      return { d: best, km: s.k0 + (len ? along / len : 0) * (s.k1 - s.k0), bear };
+    }
+    async function locate(pos) {
+      await load();
+      const pad = 0.012, hits = [];
+      for (const s of secs) {
+        if (pos.lat < s.box[1] - pad || pos.lat > s.box[3] + pad || pos.lng < s.box[0] - pad || pos.lng > s.box[2] + pad) continue;
+        hits.push(Object.assign({ s }, near(s, pos.lat, pos.lng)));
+      }
+      hits.sort((a, b) => a.d - b.d);
+      const h = hits[0];
+      if (!h || h.d > 1000) return null;
+      const acc = pos.acc || 0, lim = 80 + Math.min(acc, 150), road = h.s.road;
+      // 行車方向：移動中看 GPS 方位；停著時，只有兩個方向的路面離得夠遠才判斷，否則請司機自己選
+      let dir = '';
+      const opp = hits.find(x => x.s.road === road && x.s.dir !== h.s.dir);
+      const diff = a => Math.abs(((pos.heading - a) % 360 + 540) % 360 - 180);
+      if (pos.speed > 3 && pos.heading != null && !isNaN(pos.heading)) {
+        const c = [h, opp].filter(x => x && x.d < lim).sort((a, b) => diff(a.bear) - diff(b.bear))[0];
+        if (c && diff(c.bear) < 60) dir = c.s.dir;
+      } else if (opp && opp.d - h.d >= Math.max(30, acc)) dir = h.s.dir;
+      const alt = hits.find(x => x.s.road !== road && x.d <= h.d + 40 && x.d < lim);
+      const lo = h.s.k0 <= h.s.k1 ? [h.s.a, h.s.k0, h.s.b, h.s.k1] : [h.s.b, h.s.k1, h.s.a, h.s.k0];
+      const ic = Math.abs(h.km - lo[1]) <= Math.abs(h.km - lo[3]) ? { name: lo[0], km: lo[1] } : { name: lo[2], km: lo[3] };
+      ic.dkm = Math.abs(h.km - ic.km);
+      return {
+        on: h.d <= lim, d: Math.round(h.d), road, km: Math.round(h.km * 10) / 10, a: lo[0], b: lo[2], dir, ic,
+        dirs: ['S', 'N', 'E', 'W'].filter(x => dirs[road].has(x)),
+        alt: alt ? { road: alt.s.road, km: Math.round(alt.km * 10) / 10 } : null
+      };
+    }
+    return { load, locate };
+  })();
+
+  function locate() {
+    if (!navigator.geolocation) { R.gps = '此裝置不支援定位，請看路牌、門牌或地標'; updLoc(); return; }
+    R.locating = true; R.gps = '定位中…（請允許位置權限）'; updLoc();
+    navigator.geolocation.getCurrentPosition(async p => {
+      const c = p.coords, prev = R.fwy;
+      R.pos = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, heading: c.heading, speed: c.speed, t: Date.now() };
+      R.gps = `已定位：${R.pos.lat.toFixed(5)}, ${R.pos.lng.toFixed(5)}（誤差約 ${Math.round(c.accuracy)} 公尺）`;
+      let f = null;
+      try { f = await FWY.locate(R.pos); } catch (e) { R.gps += '；國道里程資料載入失敗'; }
+      R.fwy = f;
+      R.fdir = f && f.dir ? f.dir : (f && prev && prev.road === f.road ? R.fdir : '');
+      R.locating = false; updLoc();
+    }, err => {
+      R.locating = false;
+      R.gps = err.code === 1 ? '未取得位置權限：請在手機設定允許，或看路牌、門牌告訴對方' : '定位失敗：請到空曠處再試，或看路牌、門牌告訴對方';
+      updLoc();
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  }
+  // 國道位置一行文字（簡訊用）；不在國道上回傳空字串
+  function locLine() {
+    const f = R.fwy;
+    if (!f || !f.on) return '';
+    return `${f.road} ${R.fdir ? DIRN[R.fdir] + ' ' : ''}${f.km.toFixed(1)}K（${f.a}～${f.b}之間${R.fdir ? '' : '，方向待確認'}）`;
+  }
+  function fwyHtml() {
+    const f = R.fwy;
+    if (!R.pos) return R.locating ? '<div class="loc"><b>📍 定位中…</b></div>' : '';
+    if (!f) return '<div class="loc"><b>📍 不在國道上</b><small>請看路牌、門牌或明顯地標告訴對方</small></div>';
+    if (!f.on) return `<div class="loc"><b>📍 可能不在國道上</b><small>最近的國道：${esc(f.road)} ${f.km.toFixed(1)}K（約 ${f.d} 公尺外）。請看路牌、門牌確認</small></div>`;
+    return `<div class="loc fwy"><div class="big">🛣️ ${esc(f.road)} ${R.fdir ? DIRN[R.fdir] + ' ' : ''}${f.km.toFixed(1)}K</div>
+      <small>${esc(f.a)}～${esc(f.b)}之間・最近：${esc(f.ic.name)}（${f.ic.km.toFixed(1)}K，約 ${f.ic.dkm.toFixed(1)} 公里）</small>
+      ${f.alt ? `<small>上下重疊路段，也可能是 ${esc(f.alt.road)} ${f.alt.km.toFixed(1)}K</small>` : ''}
+      <div class="chips">${f.dirs.map(x => `<button class="chip${R.fdir === x ? ' on' : ''}" data-act="fdir" data-v="${x}">${DIRN[x]}</button>`).join('')}</div>
+      ${R.fdir ? '' : '<small class="warn">請點選行車方向（看前方路牌）</small>'}
+      <small>GPS 推算，可能差 0.1～0.3 公里，以路邊里程牌為準</small></div>`;
+  }
+  function updLoc() {
+    const lb = $('#locbox'); if (lb) lb.innerHTML = fwyHtml();
+    const gm = $('#gpsmsg'); if (gm) gm.textContent = R.gps;
+    updMsg(); updSosMsg();
+  }
+  const mapLine = () => `https://maps.google.com/?q=${R.pos.lat.toFixed(5)},${R.pos.lng.toFixed(5)}（誤差約 ${Math.round(R.pos.acc)} 公尺）`;
+  const nowText = () => { const n = new Date(); return `${n.getFullYear() - 1911}/${pad(n.getMonth() + 1)}/${pad(n.getDate())} ${pad(n.getHours())}:${pad(n.getMinutes())}`; };
+
+  // ================= 緊急求救（首頁按住 2 秒進入） =================
+  function sosText() {
+    const dr = driver(), u = unit(), t = trip(), p = product();
+    const L = ['【緊急求救】'];
+    L.push(`司機：${dr ? dr.name : '（未設定）'}${u ? `（${u.name}）` : ''}`);
+    if (t) L.push(`車號：${t.plate}`);
+    if (p) L.push(`載運：${p.name}（${p.un}）`);
+    L.push(`時間：${nowText()}`);
+    const ll = locLine();
+    if (ll) L.push(`位置：${ll}`);
+    if (R.pos) L.push(`定位：${mapLine()}`);
+    else L.push('位置：尚未定位，請回電確認');
+    L.push('請立即回電');
+    return L.join('\n');
+  }
+  function sosView() {
+    const d = dispatch();
+    let h = `<div class="note red"><b>先確認自己安全</b>，離開車輛到安全處，再通報。</div>`;
+    h += `<div id="locbox">${fwyHtml()}</div><div class="small muted" id="gpsmsg">${esc(R.gps)}</div>`;
+    h += `<div class="stack" style="margin-top:12px">${d ? `<a class="btn blue" id="sossms" href="#">💬 ① 簡訊給調度（附位置）</a>
+        <a class="btn green" href="tel:${esc(dial(d.mobile))}">📞 ② 撥給調度 ${esc(d.name)}</a>` : '<a class="btn" href="#/settings">先設定所屬單位</a>'}
+      <div class="btn-row"><a class="btn red" href="tel:119">📞 119</a><a class="btn blue" href="tel:110">📞 110</a></div></div>`;
+    h += `<div class="note blue small">簡訊會開啟手機的簡訊 App，<b>要再按「傳送」才會送出</b>。</div>`;
+    h += ergBox('sos');
+    h += `<h2>簡訊內容</h2><div class="msg" id="sosmsg"></div>
+      <div class="stack"><button class="btn ghost" data-act="sosloc">📍 重新定位</button><button class="btn ghost" data-act="soscopy">📋 複製內容（貼到 LINE）</button>
+      <div class="small muted" id="copymsg"></div><a class="btn ghost" href="#/report">更多狀況：通報小幫手 ›</a></div>`;
+    return { title: '🆘 緊急求救', html: h, after: () => { updLoc(); if (!R.locating && (!R.pos || Date.now() - R.pos.t > 60000)) locate(); } };
+  }
+  function updSosMsg() {
+    const m = $('#sosmsg'); if (!m) return;
+    const txt = sosText(), d = dispatch(), b = $('#sossms');
+    m.textContent = txt;
+    if (b && d) b.href = smsHref(dial(d.mobile).split(',')[0], txt);
+  }
+
   // ================= 通報小幫手 =================
   function reportText() {
     const dr = driver(), u = unit(), t = trip(), p = product();
-    const n = new Date();
     const L = ['【事故通報】'];
     L.push(`司機：${dr ? dr.name : '（未設定）'}${u ? `（${u.name}）` : ''}`);
     if (t) L.push(`車號：${t.plate}`);
     if (p) L.push(`載運：${p.name}（${p.un}）`);
-    L.push(`時間：${n.getFullYear() - 1911}/${pad(n.getMonth() + 1)}/${pad(n.getDate())} ${pad(n.getHours())}:${pad(n.getMinutes())}`);
+    L.push(`時間：${nowText()}`);
     L.push(`事故：${R.type || '（請選擇）'}`);
     const st = [R.injury, R.fire, R.leak].filter(Boolean);
     if (st.length) L.push(`狀況：${st.join('、')}`);
+    const ll = locLine();
+    if (ll) L.push(`位置：${ll}`);
     if (R.place) L.push(`地點：${R.place}`);
-    if (R.pos) L.push(`定位：https://maps.google.com/?q=${R.pos.lat.toFixed(5)},${R.pos.lng.toFixed(5)}（誤差約 ${Math.round(R.pos.acc)} 公尺）`);
+    if (R.pos) L.push(`定位：${mapLine()}`);
     if (R.extra) L.push(`補充：${R.extra}`);
     return L.join('\n');
   }
@@ -665,7 +831,8 @@
     let h = `<div class="note blue small">勾選狀況後，可一鍵撥號或傳簡訊給調度。簡訊會開啟手機的簡訊 App，<b>要再按「傳送」才會送出</b>。</div>`;
     h += `<h2>事故類型</h2>${chips('type', [...D.procedures.procedures.map(p => p.name), '其他'])}`;
     h += `<h2>現場狀況</h2>${chips('injury', ['無人受傷', '有人受傷'])}${chips('fire', ['未起火', '已起火'])}${chips('leak', ['無洩漏', '有洩漏'])}`;
-    h += `<h2>位置</h2><div class="field"><button class="btn blue" data-act="gps">📍 取得目前位置</button><div class="small muted" id="gpsmsg" style="margin-top:6px">${esc(R.gps)}</div></div>
+    h += `<h2>位置</h2><div class="field"><button class="btn blue" data-act="gps">📍 取得目前位置（在國道上會換算成幾 K）</button>
+      <div id="locbox">${fwyHtml()}</div><div class="small muted" id="gpsmsg" style="margin-top:6px">${esc(R.gps)}</div></div>
       <label class="field"><span>地點描述（例：國道1號南下170公里、XX加油站前）</span><input type="text" data-r="place" value="${esc(R.place)}"></label>
       <label class="field"><span>補充說明（選填）</span><input type="text" data-r="extra" value="${esc(R.extra)}"></label>`;
     if (!trip()) h += `<div class="note">尚未設定今日車次，通報內容不會有車號與油品。<a href="#/trip">去設定 ›</a></div>`;
@@ -673,7 +840,7 @@
     h += `<div class="stack">${d ? `<a class="btn green" href="tel:${esc(dial(d.mobile))}">📞 撥給${esc(d.title)} ${esc(d.name)}</a>
       <a class="btn blue" id="smsbtn" href="#">💬 簡訊傳給 ${esc(d.name)}</a>` : '<a class="btn" href="#/settings">先設定所屬單位</a>'}
       <button class="btn ghost" data-act="copy">📋 複製內容（貼到 LINE）</button><div class="small muted" id="copymsg"></div></div>`;
-    return { title: '📣 通報小幫手', html: h, after: updMsg };
+    return { title: '📣 通報小幫手', html: h, after: updLoc };
   }
   function updMsg() {
     const m = $('#msg'); if (!m) return;
@@ -681,20 +848,6 @@
     m.textContent = txt;
     const d = dispatch(), b = $('#smsbtn');
     if (b && d) b.href = smsHref(dial(d.mobile).split(',')[0], txt);
-  }
-  function getGps() {
-    const msg = $('#gpsmsg');
-    if (!navigator.geolocation) { R.gps = '此裝置不支援定位'; if (msg) msg.textContent = R.gps; return; }
-    R.gps = '定位中…（請允許位置權限）'; if (msg) msg.textContent = R.gps;
-    navigator.geolocation.getCurrentPosition(p => {
-      R.pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy };
-      R.gps = `已定位：${R.pos.lat.toFixed(5)}, ${R.pos.lng.toFixed(5)}（誤差約 ${Math.round(R.pos.acc)} 公尺）`;
-      const m2 = $('#gpsmsg'); if (m2) m2.textContent = R.gps;
-      updMsg();
-    }, err => {
-      R.gps = err.code === 1 ? '未取得位置權限，請在手機設定允許，或手動輸入地點' : '定位失敗，請到空曠處再試，或手動輸入地點';
-      const m2 = $('#gpsmsg'); if (m2) m2.textContent = R.gps;
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; } catch (e) {
@@ -808,8 +961,12 @@
     rot() { const b = $('.vimg', V); if (b) b.classList.toggle('rot'); },
     vclose() { goBack(); },
     r(el) { const k = el.dataset.k, v = el.dataset.v; R[k] = R[k] === v ? '' : v; const y = window.scrollY; render(); window.scrollTo(0, y); },
-    gps() { getGps(); },
+    gps() { locate(); },
     async copy() { const ok = await copyText(reportText()); const m = $('#copymsg'); if (m) m.textContent = ok ? '已複製，可貼到 LINE 或簡訊' : '無法自動複製，請長按上方文字複製'; },
+    fdir(el) { R.fdir = R.fdir === el.dataset.v ? '' : el.dataset.v; updLoc(); },
+    sosloc() { if (!R.locating) locate(); },
+    async soscopy() { const ok = await copyText(sosText()); const m = $('#copymsg'); if (m) m.textContent = ok ? '已複製，可貼到 LINE 或簡訊' : '無法自動複製，請長按上方文字複製'; },
+    soshint() { const h = $('#soshint'); if (h) h.hidden = false; },
     async checkupd() {
       const m = $('#updmsg');
       if (!swReg) { if (m) m.textContent = '此瀏覽器不支援離線更新'; return; }
@@ -838,6 +995,22 @@
     const r = e.target.closest('a[data-replace]');
     if (r) { e.preventDefault(); replacing = true; location.replace(r.getAttribute('href')); }
   });
+  // 緊急求救：按住 2 秒才進入（放開、手指滑走都會取消）
+  let holdT = null;
+  const endHold = () => {
+    if (holdT) { clearTimeout(holdT); holdT = null; }
+    document.querySelectorAll('.sos-hold.holding').forEach(b => b.classList.remove('holding'));
+  };
+  document.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.sos-hold');
+    if (!b || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    endHold();
+    b.classList.add('holding');
+    holdT = setTimeout(() => { holdT = null; b.classList.remove('holding'); if (navigator.vibrate) navigator.vibrate(200); go('#/sos'); }, 2000);
+  });
+  ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, endHold));
+  document.addEventListener('pointerleave', e => { if (e.target.classList && e.target.classList.contains('sos-hold')) endHold(); }, true);
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.sos-hold')) e.preventDefault(); });
   document.addEventListener('change', e => {
     if (e.target.matches('[data-county]')) { S.county = e.target.value; save(); render(); }
     else if (e.target.id === 'upfile') { const f = e.target.files && e.target.files[0]; e.target.value = ''; onFile(f); }

@@ -28,7 +28,7 @@
   },
   "procedures": [
     {
-      "id": "fire", "name": "車體火災", "icon": "🔥", "level": "red",
+      "id": "fire", "name": "車體火災", "icon": "🔥", "level": "red", "erg": "fire",
       "steps": [
         { "t": "安全停妥車輛" },
         { "t": "使用滅火器緊急救火，同時通報調度", "a": "dispatch" },
@@ -41,7 +41,7 @@
       "end": "endCheck"
     },
     {
-      "id": "leak", "name": "危害物洩漏", "icon": "🛢️", "level": "red",
+      "id": "leak", "name": "危害物洩漏", "icon": "🛢️", "level": "red", "erg": "spill",
       "steps": [
         { "t": "安全停妥車輛" },
         { "t": "確認自身安全，通報調度", "a": "dispatch" },
@@ -58,7 +58,7 @@
       "end": "endCheck"
     },
     {
-      "id": "crash", "name": "車禍事故", "icon": "💥", "level": "red",
+      "id": "crash", "name": "車禍事故", "icon": "💥", "level": "red", "erg": "all",
       "steps": [
         { "t": "安全停妥車輛（夜間先看夜間原則）", "a": "night" },
         { "t": "通報調度", "a": "dispatch" },
@@ -73,7 +73,7 @@
       "end": "endCheck"
     },
     {
-      "id": "rollover", "name": "車體翻覆", "icon": "🔄", "level": "red",
+      "id": "rollover", "name": "車體翻覆", "icon": "🔄", "level": "red", "erg": "all",
       "steps": [
         { "t": "確認自身安全，通報調度", "a": "dispatch" },
         { "t": "若有油料洩漏，在不危害自身下實施簡易堵漏", "a": "sds" },
@@ -85,7 +85,7 @@
       "end": "endCheck"
     },
     {
-      "id": "loading", "name": "裝料區火災", "icon": "⛽", "level": "orange",
+      "id": "loading", "name": "裝料區火災", "icon": "⛽", "level": "orange", "erg": "fire",
       "steps": [
         { "t": "已接管線 → 先移除管線；未接管線 → 直接下一步" },
         { "t": "駛離裝料區現場" },
