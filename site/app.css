@@ -298,3 +298,34 @@ body.locked .sos, body.locked #gear { display: none !important; }
 .viewer .vacts button { min-height: 48px; border: 2px solid rgba(255,255,255,.45); background: transparent; color: #fff; border-radius: 12px; font-size: 17px; font-weight: 700; padding: 0 12px; }
 .viewer .vacts button:active { background: rgba(255,255,255,.15); }
 .viewer #vmsg { margin-top: 8px; color: #ffd54f; }
+/* ---------- 運務員手冊 ---------- */
+.wide.man { margin-top: 12px; min-height: 64px; background: var(--card); color: var(--fg); border: 2px solid var(--line); font-size: 21px; }
+.wide.man .i { font-size: 28px; }
+.wide.man .tx { display: flex; flex-direction: column; line-height: 1.2; white-space: nowrap; }
+.wide.man small { font-weight: 500; font-size: 15px; color: var(--muted); }
+.man-ch .tx b { font-size: 20px; }
+.man-sec { display: flex; align-items: center; gap: 10px; text-decoration: none; font-size: 18px; padding: 10px 14px; min-height: 52px; }
+.man-sec:active { background: var(--bg); }
+.man-sec .no, .man-s summary .no { flex: none; min-width: 2.7em; color: var(--blue); font-weight: 800; font-size: 16px; }
+.man-sec .t, .man-s summary .t { flex: 1; min-width: 0; }
+.man-u { background: var(--line); font-size: 14px; }
+.man-s { background: var(--card); border-radius: var(--r); margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.06); scroll-margin-top: 72px; }
+.man-s summary { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 10px 14px; font-size: 20px; font-weight: 800; line-height: 1.35; cursor: pointer; list-style: none; }
+.man-s summary::-webkit-details-marker { display: none; }
+.man-s summary::after { content: '›'; flex: none; font-size: 28px; color: var(--muted); transition: transform .15s; }
+.man-s[open] summary::after { transform: rotate(90deg); }
+.man-s[open] summary { border-bottom: 1px solid var(--line); }
+.man-b { padding: 4px 14px 14px; font-size: 18px; }
+.man-b h4 { margin: 16px 0 6px; font-size: 19px; color: var(--blue); }
+.man-b p { margin: 8px 0 10px; }
+.man-b .hl { color: var(--red); }
+.man-ol { margin: 0 0 10px; padding-left: 28px; }
+.man-ol li + li { margin-top: 8px; }
+.man-dl { margin: 0 0 10px; }
+.man-dl dt { font-weight: 800; margin-top: 10px; }
+.man-dl dd { margin: 4px 0 0; padding: 8px 10px; background: var(--bg); border-radius: 8px; }
+.man-steps { margin-top: 8px; }
+.man-steps li { background: var(--bg); box-shadow: none; }
+.man-steps img { display: block; width: calc(100% + 52px); max-width: 460px; height: auto; margin: 10px 0 0 -52px; border-radius: 8px; background: #fff; }
+.man-see, .man-act .btn { margin: 10px 0; }
+.man-nav { margin-top: 14px; }

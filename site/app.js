@@ -168,6 +168,7 @@
         case 'cert': v = certView(parts, q); break;
         case 'report': v = reportView(); break;
         case 'sos': v = sosView(); break;
+        case 'manual': v = manualView(parts, q); break;
         case 'settings': v = settingsView(false); break;
         case 'trip': v = tripView(); break;
         default: v = homeView(); parts.length = 0;
@@ -234,6 +235,7 @@
       <a class="tile t-cert" href="#/cert"><span class="i">🪪</span>證件<small>運送證・桶槽證</small></a>
     </div>
     <a class="wide" href="#/report">📣 通報小幫手<small style="font-weight:500;font-size:15px;opacity:.9">定位＋簡訊</small></a>
+    <a class="wide man" href="#/manual"><span class="i">📘</span><span class="tx">運務員手冊<small>作業標準・防護具・出車前檢查</small></span></a>
     <p class="src">資料日期 ${esc(D.app.dataDate)}・電話表 ${esc(D.contacts.updated)}${D.build ? '・版本 ' + esc(D.build.version) : ''}</p>`;
     return { title: D.app.appName, html: h };
   }
@@ -658,6 +660,79 @@
     else { replacing = true; location.replace('#/cert/' + u.kind); }
   }
 
+  // ================= 運務員手冊（Q2T002，獨立章節，不影響其他功能） =================
+  // 資料：data/manual.json，第一次打開手冊才載入；照片：files/manual/（tools/build-manual-photos.ps1 產生，臉部已打馬賽克）
+  const MAN = { d: null, p: null };
+  const loadManual = () => MAN.p || (MAN.p = fetch('data/manual.json').then(r => { if (!r.ok) throw new Error('manual.json ' + r.status); return r.json(); })
+    .then(j => (MAN.d = j)).catch(e => { MAN.p = null; throw e; }));
+  const UNIT_NAME = { oil: '油運', container: '貨櫃' };
+  // 內文：**粗體** 標成紅字重點，換行照原樣
+  const manText = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b class="hl">$1</b>').replace(/\n/g, '<br>');
+  const unitBadge = s => s.unit ? `<span class="badge man-u${s.unit === S.unit ? ' ok' : ''}">${esc(UNIT_NAME[s.unit] || '')}</span>` : '';
+  // 自己單位的作業排最前面（油運：台塑、中油；貨櫃：貨櫃平台、裝櫃），接著是共通的，最後是另一個單位的
+  const manOrder = secs => secs.map((s, i) => ({ s, k: (s.unit ? (s.unit === S.unit ? 0 : 2) : 1) * 100 + i })).sort((a, b) => a.k - b.k).map(x => x.s);
+  // 搜尋用：節的標題＋全部內文
+  const manSearch = s => [s.no, s.title, ...s.body.flatMap(x => [x.h, x.p, x.warn, x.t, ...(x.ol || []), ...(x.dl || []).flat(), ...(x.steps || []).flatMap(y => [y.t, y.d])])]
+    .filter(Boolean).join(' ').replace(/\*\*/g, '').toLowerCase();
+  function manBlocks(body) {
+    return body.map(x => {
+      if (x.h) return `<h4>${esc(x.h)}</h4>`;
+      if (x.p) return `<p>${manText(x.p)}</p>`;
+      if (x.warn) return `<div class="note">${manText(x.warn)}</div>`;
+      if (x.ol) return `<ol class="man-ol">${x.ol.map(i => `<li>${manText(i)}</li>`).join('')}</ol>`;
+      if (x.dl) return `<dl class="man-dl">${x.dl.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${manText(v)}</dd>`).join('')}</dl>`;
+      if (x.steps) {
+        return `<ol class="steps man-steps">${x.steps.map(s => `<li><div class="st">${esc(s.t)}</div>${s.d ? `<div class="sd">${manText(s.d)}</div>` : ''}
+          ${s.img ? `<img src="files/manual/${esc(s.img)}" alt="${esc(s.t)}" loading="lazy">` : ''}${s.a ? actBtn(s.a) : ''}</li>`).join('')}</ol>`;
+      }
+      if (x.see) return `<a class="btn ghost sm man-see" href="${esc(x.see)}">${esc(x.t)} ›</a>`;
+      if (x.a) return `<div class="man-act">${actBtn(x.a)}</div>`;
+      return '';
+    }).join('');
+  }
+  function manualView(parts, q) {
+    if (!MAN.d) {
+      return {
+        title: '📘 運務員手冊', html: '<div class="loading">載入中…</div>',
+        after() {
+          loadManual().then(() => { if (parseHash().parts[0] === 'manual') render(); }).catch(e => {
+            if (parseHash().parts[0] !== 'manual') return;
+            main.innerHTML = `<div class="note red">手冊載入失敗（${esc(e.message)}）。<br>第一次打開手冊需要網路，請確認連線後重試。</div>
+              <button class="btn" data-act="manretry" style="width:100%">重試</button>`;
+          });
+        }
+      };
+    }
+    return parts[1] ? manChapterView(parts[1], q) : manListView();
+  }
+  function manListView() {
+    const M = MAN.d;
+    let h = `<div class="note blue small">${esc(M.note)}</div>
+      <input class="search" type="search" placeholder="搜尋手冊（例如：滅火器、接地線）" data-filter aria-label="搜尋手冊">`;
+    h += '<div id="ents">' + M.chapters.map(c => `<div class="list" data-grp>
+      <a class="row man-ch" href="#/manual/${c.id}"><span class="ic">${c.icon}</span><span class="tx"><b>${esc(c.no)}、${esc(c.title)}</b></span><span class="go">›</span></a>
+      ${manOrder(c.sections).map(s => `<a class="ent man-sec" href="#/manual/${c.id}?s=${s.id}" data-s="${esc(manSearch(s))}"><span class="no">${esc(s.no || '')}</span><span class="t">${esc(s.title)}</span>${unitBadge(s)}</a>`).join('')}
+      </div>`).join('') + '</div><div class="note" id="noent" hidden>找不到符合的內容。</div>';
+    h += `<p class="src">${esc(M.code)} ${esc(M.title)}（${esc(M.edition)} 版，${esc(M.issuer)}）。${esc(M.omitted)}</p>`;
+    return { title: '📘 運務員手冊', html: h };
+  }
+  function manChapterView(id, q) {
+    const M = MAN.d, i = M.chapters.findIndex(c => c.id === id), c = M.chapters[i];
+    if (!c) return notFound();
+    const secs = manOrder(c.sections);
+    let h = secs.map(s => `<details class="man-s" id="s-${esc(s.id)}"${secs.length === 1 || q.s === s.id ? ' open' : ''}>
+      <summary><span class="no">${esc(s.no || '')}</span><span class="t">${esc(s.title)}</span>${unitBadge(s)}</summary>
+      <div class="man-b">${manBlocks(s.body)}</div></details>`).join('');
+    const prev = M.chapters[i - 1], next = M.chapters[i + 1];
+    h += `<div class="btn-row man-nav">${prev ? `<a class="btn ghost sm" href="#/manual/${prev.id}" data-replace>‹ 上一章</a>` : ''}${next ? `<a class="btn ghost sm" href="#/manual/${next.id}" data-replace>下一章 ›</a>` : ''}</div>`;
+    h += `<p class="src">${esc(M.note)}</p>`;
+    return {
+      title: `${c.icon} ${c.title}`, html: h,
+      // 從清單或搜尋點進來：直接捲到那一節（路由切換時會先捲回頂端，所以延後一點）
+      after() { const el = q.s && document.getElementById('s-' + q.s); if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 0); }
+    };
+  }
+
   // ================= 國道里程換算（GPS → 國道幾 K、哪兩個交流道之間） =================
   // 資料：data/fwy.json（tools/build-fwy.ps1 由高公局開放資料產生），第一次用到才載入；離線也能算
   const DIRN = { S: '南向', N: '北向', E: '東向', W: '西向' };
@@ -967,6 +1042,7 @@
     sosloc() { if (!R.locating) locate(); },
     async soscopy() { const ok = await copyText(sosText()); const m = $('#copymsg'); if (m) m.textContent = ok ? '已複製，可貼到 LINE 或簡訊' : '無法自動複製，請長按上方文字複製'; },
     soshint() { const h = $('#soshint'); if (h) h.hidden = false; },
+    manretry() { render(); },
     async checkupd() {
       const m = $('#updmsg');
       if (!swReg) { if (m) m.textContent = '此瀏覽器不支援離線更新'; return; }
@@ -1020,6 +1096,11 @@
     if (t.matches('[data-filter]')) {
       const q = t.value.trim().toLowerCase();
       document.querySelectorAll('#ents .ent').forEach(el => { el.hidden = !!q && !el.dataset.s.includes(q); });
+      // 手冊：整章都沒有符合的就把章標題一起藏起來
+      const grps = document.querySelectorAll('#ents [data-grp]');
+      grps.forEach(g => { g.hidden = !!q && !g.querySelector('.ent:not([hidden])'); });
+      const none = $('#noent');
+      if (none) none.hidden = !q || [...grps].some(g => !g.hidden);
     } else if (t.id === 'oname') { S.otherName = t.value.trim(); save(); }
     else if (t.dataset.r) { R[t.dataset.r] = t.value.trim(); updMsg(); }
     else if (t.dataset.u && UP) {
