@@ -55,7 +55,9 @@
   // ---------- 目前設定 ----------
   const unit = () => D.app.units.find(u => u.id === S.unit);
   const dispatch = () => (unit() || {}).dispatch;
-  const driver = () => S.driver === 'other' ? { id: 'other', name: S.otherName || '（未填姓名）' } : D.fleet.drivers.find(d => d.id === S.driver);
+  // 姓名一律自己輸入（舊版從運送證名單點選的，名單已移除，要重新輸入）
+  if ('driver' in S) { if (S.driver === 'other' && S.otherName) S.name = S.otherName; delete S.driver; delete S.otherName; save(); }
+  const driver = () => S.name ? { name: S.name } : null;
   const trip = () => S.trip || null;
   const tank = () => trip() && D.fleet.tanks.find(t => t.plate === trip().plate);
   const product = () => trip() && D.sds.products.find(p => p.id === trip().product);
@@ -200,7 +202,7 @@
   function homeView() {
     const dr = driver(), u = unit(), t = trip(), tk = tank(), pr = product();
     const stale = t && t.date !== todayKey();
-    let h = `<div class="who"><span>${dr ? `<b>${esc(dr.name)}</b>` : '未選司機'}・${esc(u ? u.name : '')}</span><a href="#/settings" class="small">變更</a></div>`;
+    let h = `<div class="who"><span>${dr ? `<b>${esc(dr.name)}</b>` : '未填姓名'}・${esc(u ? u.name : '')}</span><a href="#/settings" class="small">變更</a></div>`;
     h += `<button class="sos-hold" data-act="soshint" aria-label="緊急求救：按住 2 秒"><span class="i">🆘</span><span>緊急求救<small>按住 2 秒</small></span></button>
       <div class="small muted" id="soshint" hidden>要<b>按住不放 2 秒</b>才會進入求救畫面（避免誤觸）</div>`;
     if (t && tk) {
@@ -220,10 +222,10 @@
       const e = expiry(b.expires);
       if (e.cls !== 'ok') al.push({ cls: e.cls, href: b.href, text: `${label}${e.cls === 'bad' ? '已過期' : '即將到期'}（${b.expires}，${e.text}）` });
     };
-    if (dr) warn(best('d', dr.name, dr.expires, `#/cert/d/${dr.id}`), '你的運送證');
+    if (!dr) al.push({ cls: 'warn', href: '#/settings', text: '請到設定輸入你的姓名（求救簡訊、通報會帶入）' });
+    if (dr) warn(best('d', dr.name), '你的運送證');   // 只看自己手機上傳的
     if (tk) warn(best('t', tk.plate, tk.expires, `#/cert/t/${encodeURIComponent(tk.plate)}`), `${tk.plate} 桶槽證`);
-    const others = [...D.fleet.drivers.filter(d => !dr || d.id !== dr.id).map(d => best('d', d.name, d.expires)),
-      ...D.fleet.tanks.filter(x => !tk || x.plate !== tk.plate).map(t => best('t', t.plate, t.expires))]
+    const others = D.fleet.tanks.filter(x => !tk || x.plate !== tk.plate).map(t => best('t', t.plate, t.expires))
       .map(b => expiry(b.expires)).filter(e => e.cls !== 'ok');
     if (others.length) al.push({ cls: others.some(e => e.cls === 'bad') ? 'bad' : 'warn', href: '#/cert', text: `車隊另有 ${others.length} 張證件過期或即將到期` });
     h += al.map(a => `<a class="alert ${a.cls}" href="${a.href}"><span class="i">${a.cls === 'bad' ? '⛔' : '⚠️'}</span><span>${esc(a.text)}</span></a>`).join('');
@@ -439,8 +441,8 @@
     if (parts[1] === 'add' || parts[1] === 'edit') return certEditView(parts, q);
     const up = parts[1] === 'u' ? U.find(x => x.id === parts[2]) : null;
     const kind = up ? up.kind : parts[1] === 't' ? 't' : 'd';
-    const dr = driver(), tk = tank();
-    const cnt = k => (k === 'd' ? D.fleet.drivers.length : D.fleet.tanks.length) + U.filter(u => u.kind === k).length;
+    const tk = tank();
+    const cnt = k => (k === 'd' ? 0 : D.fleet.tanks.length) + U.filter(u => u.kind === k).length;
     let h = `<div class="tabs"><a href="#/cert/d" data-replace class="${kind === 'd' ? 'on' : ''}">運送證（${cnt('d')}）</a>
       <a href="#/cert/t" data-replace class="${kind === 't' ? 'on' : ''}">桶槽證（${cnt('t')}）</a></div>`;
     h += `<a class="btn ghost" style="margin-bottom:12px" href="#/cert/add?k=${kind}">📷 上傳${KIND[kind]}照片</a>`;
@@ -451,18 +453,13 @@
         return `<a class="row" href="#/cert/u/${esc(u.id)}"><img class="thumb" src="${upUrl(u)}" alt="">
           <span class="tx"><b>${esc(u.name)}</b><small>有效至 ${esc(u.expires)}${u.note ? '・' + esc(u.note) : ''}</small></span>
           <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
-      }).join('')}</div><h2>公司提供</h2>`;
+      }).join('')}</div>${kind === 't' ? '<h2>公司提供</h2>' : ''}`;
     }
     const newer = (k, key, exp) => { const b = best(k, key, exp); return b && b.up ? `<br>📱 手機上有較新的證件（至 ${esc(b.expires)}）` : ''; };
     const by = (mine) => (a, b) => (mine(b) - mine(a)) || (roc(a.expires) - roc(b.expires));
     if (kind === 'd') {
-      const list = [...D.fleet.drivers].sort(by(x => dr && x.id === dr.id));
-      h += `<div class="list">${list.map(x => {
-        const e = expiry(x.expires);
-        return `<a class="row" href="#/cert/d/${x.id}"><img class="thumb" src="${esc(x.img)}" alt="" loading="lazy">
-          <span class="tx"><b>${esc(x.name)}${dr && x.id === dr.id ? '<span class="mine">我</span>' : ''}</b><small>${esc(x.type)}・有效至 ${esc(x.expires)}${newer('d', x.name, x.expires)}</small></span>
-          <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
-      }).join('')}</div><p class="src">危險物品運送人員訓練證明書；身分證（駕照號碼）、出生日期、住址已遮蔽</p>`;
+      // 運送證含個資，公司不在 App 提供；只顯示司機自己上傳到這支手機的
+      h += `<div class="note blue">運送證含個人資料，App 不提供公司的運送證。需要時可按上方「📷 上傳運送證照片」，照片只存在這支手機，不會上傳到網路。</div>`;
     } else {
       const list = [...D.fleet.tanks].sort(by(x => tk && x.plate === tk.plate));
       h += `<div class="list">${list.map(x => {
@@ -471,8 +468,8 @@
           <span class="tx"><b>${esc(x.plate)}${tk && x.plate === tk.plate ? '<span class="mine">今日</span>' : ''}</b><small>${x.fuel ? esc(x.fuel) + '・' : ''}序號 ${esc(x.serial)}・至 ${esc(x.expires)}${newer('t', x.plate, x.expires)}</small></span>
           <span class="badge ${e.cls}">${esc(e.badge)}</span></a>`;
       }).join('')}</div><p class="src">罐槽體合格證明；點選可全螢幕出示</p>`;
+      h += `<p class="src">證件資料更新 ${esc(D.fleet.updated)}</p>`;
     }
-    h += `<p class="src">證件資料更新 ${esc(D.fleet.updated)}</p>`;
     const v = { title: '證件', html: h };
     if (up) v.after = () => openViewer('u', up.id);
     else if (parts[2] && parts[1] !== 'u') v.after = () => openViewer(kind, parts[2]);
@@ -481,14 +478,11 @@
   let wake = null;
   function openViewer(kind, id) {
     if (kind === 'u') return openUpViewer(id);
-    const x = kind === 'd' ? D.fleet.drivers.find(d => d.id === id) : D.fleet.tanks.find(t => t.plate === id);
+    const x = kind === 't' && D.fleet.tanks.find(t => t.plate === id);
     if (!x) return;
     const e = expiry(x.expires);
-    const name = kind === 'd' ? x.name : x.plate;
-    const info = kind === 'd'
-      ? `危險物品運送人員訓練證明書<br>${esc(x.type)}・有效日期 <b>${esc(x.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>`
-      : `罐槽體合格證明・序號 ${esc(x.serial)}・${Number(x.liters).toLocaleString()} 公升<br>有效期限 <b>${esc(x.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>${x.note ? `<br><small>${esc(x.note)}</small>` : ''}`;
-    showViewer(name, x.img, info);
+    const info = `罐槽體合格證明・序號 ${esc(x.serial)}・${Number(x.liters).toLocaleString()} 公升<br>有效期限 <b>${esc(x.expires)}</b> <span class="badge ${e.cls}">${esc(e.text)}</span>${x.note ? `<br><small>${esc(x.note)}</small>` : ''}`;
+    showViewer(x.plate, x.img, info);
   }
   function openUpViewer(id) {
     const u = U.find(x => x.id === id);
@@ -562,11 +556,11 @@
       <div class="small" id="upstat" style="margin:8px 2px 0;min-height:28px"></div>`;
     h += `<label class="field" style="margin-top:8px"><span>備註（選填，例如：新證、補發）</span><input type="text" data-u="note" value="${esc(UP.note)}"></label>`;
     h += `<button class="btn red" style="width:100%" data-act="usave">💾 儲存到這支手機</button><div class="small" id="upmsg" style="color:var(--red);font-weight:700;margin-top:8px"></div>`;
-    h += `<p class="src">照片只存在這支手機，不會上傳到網路；換手機或清除瀏覽器資料會消失，建議把 App 加到主畫面。需要更新公司正式資料時，可在證件畫面按「傳給管理員」。</p>`;
+    h += `<p class="src">照片只存在這支手機，不會上傳到網路；換手機或清除瀏覽器資料會消失，建議把 App 加到主畫面。${UP.kind === 't' ? '需要更新公司正式資料時，可在證件畫面按「傳給管理員」。' : ''}</p>`;
     return { title: editing ? `修改${KIND[UP.kind]}` : `上傳${KIND[UP.kind]}`, html: h, after: updStat };
   }
   function defaultUpName(kind) {
-    if (kind === 'd') { const dr = driver(); return dr ? (dr.id === 'other' ? (S.otherName || '') : dr.name) : ''; }
+    if (kind === 'd') { const dr = driver(); return dr ? dr.name : ''; }
     const tk = tank(); return tk ? tk.plate : '';
   }
   function upDate() {
@@ -948,11 +942,9 @@
 
   // ================= 設定 =================
   function settingsView(first) {
-    let h = first ? '<div class="note blue">第一次使用：請選擇所屬單位與姓名（之後可在「設定」變更）。</div>' : '';
+    let h = first ? '<div class="note blue">第一次使用：請選擇所屬單位、輸入姓名（之後可在「設定」變更）。</div>' : '';
     h += `<h2>所屬單位（決定調度電話）</h2><div class="grid2">${D.app.units.map(u => `<button class="pick${S.unit === u.id ? ' on' : ''}" data-act="unit" data-v="${u.id}">${esc(u.name)}<small>${esc(u.dispatch.title)} ${esc(u.dispatch.name)}</small></button>`).join('')}</div>`;
-    h += `<h2>司機姓名</h2><div class="grid2">${D.fleet.drivers.map(d => `<button class="pick${S.driver === d.id ? ' on' : ''}" data-act="driver" data-v="${d.id}">${esc(d.name)}</button>`).join('')}
-      <button class="pick${S.driver === 'other' ? ' on' : ''}" data-act="driver" data-v="other">其他<small>自行輸入</small></button></div>`;
-    if (S.driver === 'other') h += `<label class="field"><span>姓名</span><input type="text" id="oname" value="${esc(S.otherName || '')}" autocomplete="name"></label>`;
+    h += `<h2>司機姓名（求救簡訊、通報會帶入）</h2><input type="text" id="dname" value="${esc(S.name || '')}" autocomplete="name" aria-label="司機姓名" placeholder="輸入你的姓名">`;
     if (first) {
       h += `<button class="btn red" style="width:100%" data-act="done"${S.unit ? '' : ' disabled'}>開始使用</button>`;
       return { title: '第一次使用', html: h };
@@ -1024,7 +1016,6 @@
   // ================= 事件 =================
   const ACT = {
     unit(el) { S.unit = el.dataset.v; save(); render(); },
-    driver(el) { S.driver = el.dataset.v; save(); render(); },
     done() { if (!S.unit) return; S.setup = true; save(); go('#/'); },
     tp(el) { T.plate = el.dataset.v; render(); },
     tprod(el) { T.product = el.dataset.v; render(); },
@@ -1101,7 +1092,7 @@
       grps.forEach(g => { g.hidden = !!q && !g.querySelector('.ent:not([hidden])'); });
       const none = $('#noent');
       if (none) none.hidden = !q || [...grps].some(g => !g.hidden);
-    } else if (t.id === 'oname') { S.otherName = t.value.trim(); save(); }
+    } else if (t.id === 'dname') { S.name = t.value.trim(); save(); }
     else if (t.dataset.r) { R[t.dataset.r] = t.value.trim(); updMsg(); }
     else if (t.dataset.u && UP) {
       const k = t.dataset.u;

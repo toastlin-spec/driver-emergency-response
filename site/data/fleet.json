@@ -1,8 +1,6 @@
 {
   "updated": "115.12.03",
-  "note": "日期為民國年。換證時：新證影像放上一層資料夾 → 執行 tools\\process-images.ps1（必要時調整裁切座標）→ 修改本檔日期",
-  "drivers": [
-  ],
+  "note": "日期為民國年。只放桶槽證（運送證含個資，不放）。換證時：新證影像放上一層資料夾 → 執行 tools\\process-images.ps1（必要時調整裁切座標）→ 修改本檔日期",
   "tanks": [
     { "plate": "HBA-3260", "fuel": "",   "serial": "10913", "liters": 32000, "issued": "115.04.02", "expires": "118.04.01", "img": "files/certs/tank-hba3260.jpg" },
     { "plate": "HBA-3276", "fuel": "",   "serial": "10917", "liters": 32000, "issued": "115.04.10", "expires": "118.04.09", "img": "files/certs/tank-hba3276.jpg" },

@@ -1,4 +1,4 @@
-﻿# 證件影像處理：運送證遮蔽個資、桶槽證轉正裁切壓縮
+﻿# 證件影像處理：桶槽證轉正裁切壓縮
 # 原始檔放在專案上一層資料夾（不進 Git）；輸出到 site/files/certs
 # 用法：powershell -File tools\process-images.ps1
 param(
@@ -37,34 +37,7 @@ function Crop-Resize($bmp, $x, $y, $w, $h, [int]$maxSide = 1400, [double]$up = 1
   $out
 }
 
-# ---------- 危險物品運送人員訓練證明書：遮蔽 身分證、出生日期、住址 ----------
-# masks：遮蔽框 [x, y, w, h]，座標以「裁切後、放大前」的圖為準
-# crop（選填）：原圖是手機拍照、含其他證件時，先裁出證明書 [x, y, w, h]
-# scale（選填，預設 3）：小圖放大倍數；font（選填）：「已遮蔽」字級（像素）
-$drivers = @(
-)
-foreach ($d in $drivers) {
-  $bmp = Load-Bitmap (Join-Path $SrcDir $d.src)
-  if ($d.crop) { $c = $d.crop; $cropped = Crop-Resize $bmp $c[0] $c[1] $c[2] $c[3] 99999; $bmp.Dispose(); $bmp = $cropped }
-  $scale = $(if ($d.scale) { $d.scale } else { 3 })   # 小圖放大讓手機上看得清楚
-  $fontPx = [float]$(if ($d.font) { $d.font } else { 9 * $scale })
-  $big2 = New-Object System.Drawing.Bitmap(($bmp.Width * $scale), ($bmp.Height * $scale))
-  $g = [System.Drawing.Graphics]::FromImage($big2)
-  $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
-  $g.DrawImage($bmp, 0, 0, $big2.Width, $big2.Height)
-  $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 38, 50, 56))
-  $font = New-Object System.Drawing.Font('Microsoft JhengHei', $fontPx, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-  $fb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
-  foreach ($m in $d.masks) {
-    $r = New-Object System.Drawing.Rectangle(($m[0] * $scale), ($m[1] * $scale), ($m[2] * $scale), ($m[3] * $scale))
-    $g.FillRectangle($brush, $r)
-    $g.DrawString('已遮蔽', $font, $fb, [float]($r.X + 6), [float]($r.Y + ($r.Height - $fontPx) / 2 - 2))
-  }
-  $g.Dispose()
-  Save-Jpeg $big2 (Join-Path $OutDir $d.out) 82
-  "driver -> $($d.out)  $($big2.Width)x$($big2.Height)"
-  $big2.Dispose(); $bmp.Dispose()
-}
+# 危險物品運送證（運送人員訓練證明書）含個資，不放進 App（司機可自行上傳到自己手機）
 
 # ---------- 桶槽合格證 ----------
 # rot: 0 不轉；270 = 逆時針 90 度（原圖卡片頂端在右側）
