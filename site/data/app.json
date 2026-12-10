@@ -5,11 +5,12 @@
   "pinHash": "52b544860d2df8f1f0f522ebe15441268b0a7d3dc0bb4a822a837954ce4c2303",
   "units": [
     { "id": "oil", "name": "油運", "trip": true, "dispatch": { "title": "油運調度", "name": "蔡尚璁", "mobile": "0911-996368" } },
-    { "id": "container", "name": "貨櫃", "dispatch": { "title": "貨櫃調度", "name": "馮令竹", "mobile": "0989-603349" } },
+    { "id": "container", "name": "貨櫃", "dispatch": { "title": "貨櫃調度", "name": "陳芃鈞", "mobile": "0936-054605" } },
     { "id": "flatbed", "name": "平板", "dispatch": { "title": "平板調度", "name": "李威嶙", "mobile": "0983-751613" } }
   ],
   "chain": [
     { "role": "單位主管", "title": "運輸二組組長", "name": "蔡康睿", "mobile": "0968-755868" },
+    { "role": "單位主管", "title": "運輸組長", "name": "馮令竹", "mobile": "0989-603349" },
     { "role": "區主管", "title": "台中廠營運部協理", "name": "林信昌", "mobile": "0921-041287" },
     { "role": "駐區安保", "title": "安保", "name": "林佳賢", "mobile": "0923-395688" }
   ],
